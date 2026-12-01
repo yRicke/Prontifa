@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if simulator == "simulador_generico" %}Simulador genérico{% else %}Simulador smartwatch{% endif %}{% endblock %}
+{% block manifest %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'watch.css' %}">
+<link rel="stylesheet" href="{% static 'simulator.css' %}">
+{% endblock %}
+{% block body_class %}watch-page{% if simulator == "simulador_generico" %} generic-simulator{% endif %}{% endblock %}
+{% block body %}
+<div class="test-banner" role="note">AMBIENTE DE TESTE · dados fictícios</div>
+<header class="w-top">
+  {% if simulator == "simulador_generico" %}
+    {% include "_logo.html" with tag="Simulador genérico" %}
+  {% else %}
+    {% include "_logo.html" with tag="Simulador smartwatch" %}
+  {% endif %}
+  <div class="w-top-actions">
+    <span class="w-who">{{ member.display_name }}</span>
+    <form method="post" action="{{ watch_logout }}">{% csrf_token %}<button class="w-link" type="submit">Sair</button></form>
+  </div>
+</header>
+
+{% if simulator == "simulador_generico" %}
+<main class="simulator-stage">
+  <div class="simulator-shell">
+    <div class="simulator-content" id="face">
+{% else %}
+<main class="w-stage">
+  <div class="strap top" aria-hidden="true"></div>
+  <div class="watch-case">
+    <span class="crown" aria-hidden="true"></span>
+    <div class="face" id="face">
+{% endif %}
+      <section class="screen active" data-screen="home" aria-label="Início">
+        <div class="home-time"><time id="clock">--:--</time><small id="date"></small></div>
+        {% include "_watch_tiles.html" %}
+      </section>
+
+      <section class="screen" data-screen="chat" aria-label="Conversar com Ted">
+        <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Ted</h2></header>
+        {% include "_ted_chat.html" %}
+      </section>
+
+      <section class="screen" data-screen="record" aria-label="Transcrição de voz">
+        <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Gravar</h2></header>
+        <p class="hint" id="sim-rec-status" role="status">Verificando integração…</p>
+        <div id="sim-rec-idle" class="rec">
+          <button class="rec-btn" type="button" id="sim-rec-start" aria-label="Iniciar transcrição" disabled><i></i></button>
+        </div>
+        <div id="sim-rec-live" class="rec hidden">
+          <div class="rec-on"><i aria-hidden="true"></i>TRANSCREVENDO</div>
+          <div class="rec-timer" id="sim-rec-timer">00:00</div>
+          <p class="rec-live-text" id="sim-rec-preview"></p>
+          <button class="rec-btn stop" type="button" id="sim-rec-stop" aria-label="Encerrar transcrição"><i></i></button>
+        </div>
+        <div id="sim-rec-review" class="rec hidden">
+          <label class="fine" for="sim-rec-text">Revise a transcrição antes de salvar.</label>
+          <textarea id="sim-rec-text" class="w-input" maxlength="8000"></textarea>
+          <div class="row">
+            <button class="w-btn ghost" type="button" id="sim-rec-discard">Descartar</button>
+            <button class="w-btn" type="button" id="sim-rec-save" disabled>Salvar texto</button>
+          </div>
+        </div>
+        <a class="w-link sim-recordings-link hidden" id="sim-recordings-link">Ver gravações</a>
+      </section>
+    </div>
+  </div>
+  {% if simulator != "simulador_generico" %}<div class="strap bottom" aria-hidden="true"></div>{% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+<script>window.PRONTIFA = {
+  pairingUrl: "{{ pairing_url|escapejs }}",
+  apiPrefix: "{{ api_prefix|escapejs }}",
+};</script>
+<script src="{% static 'common.js' %}"></script>
+<script src="{% static 'ted.js' %}"></script>
+<script src="{% static 'simulator.js' %}"></script>
+{% endblock %}

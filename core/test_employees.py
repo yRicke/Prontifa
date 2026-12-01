@@ -166,7 +166,7 @@ class EmployeePairingTests(Base):
         self.assertEqual(browser.get(f"{smartwatch}api/state/").status_code, 401)
         suggested = initial.context["suggested_code"]
         self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
-        employee = self.register(self.ceo, "Ana").json()["employee"]
+        self.register(self.ceo, "Ana")
         sim_token = browser.cookies["watch_csrftoken"].value
         response = browser.post(smartwatch, {"action": "existing", "code": "ABC1234", "attempt": initial.context["attempt"],
                                              "csrfmiddlewaretoken": sim_token})
@@ -174,13 +174,11 @@ class EmployeePairingTests(Base):
         self.assertEqual(browser.get(f"{smartwatch}api/state/").json()["me"]["name"], "Ana")
         self.assertEqual(browser.get("/api/state/").json()["me"]["role"], Membership.MANAGER)
         self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
-        mission = browser.post("/api/missions/", {
-            "idempotency_key": "test-sim-watch", "title": "Conferir prateleira", "assignee_id": employee["id"],
-        }, content_type="application/json", HTTP_X_CSRFTOKEN=ceo_token).json()["mission"]
-        action = f"{smartwatch}api/missions/{mission['id']}/accept/"
+        action = f"{smartwatch}api/ted/"
         self.assertEqual(browser.post(action, {}, content_type="application/json", HTTP_X_CSRFTOKEN=ceo_token).status_code, 403)
         sim_token = browser.cookies["watch_csrftoken"].value
-        self.assertEqual(browser.post(action, {}, content_type="application/json", HTTP_X_CSRFTOKEN=sim_token).status_code, 200)
+        self.assertEqual(browser.post(action, {"transcript": "Olá"}, content_type="application/json",
+                                      HTTP_X_CSRFTOKEN=sim_token).status_code, 200)
         next_watch = browser.get(entry, follow=True)
         self.assertNotEqual(next_watch.context["suggested_code"], suggested)
         self.assertEqual(browser.get(f"{smartwatch}api/state/").status_code, 401)
@@ -211,7 +209,7 @@ class EmployeePairingTests(Base):
         self.assertRedirects(pair(generic, page, "generic_watch_csrftoken"), generic)
         app = browser.get(generic)
         self.assertNotContains(app, 'class="watch-case')
-        for screen in ("tasks", "chat", "tests", "record"):
+        for screen in ("chat", "record"):
             self.assertContains(app, f'data-screen="{screen}"')
         self.assertEqual(browser.get(generic + "api/state/").json()["me"]["name"], "Ana")
 

@@ -41,7 +41,7 @@ Para atualizar o banco existente, execute `python manage.py migrate`. A atualiza
 
 O código é salvo em maiúsculas e identifica um único funcionário dentro da empresa. O link enviado pelo CEO identifica a empresa. Se o mesmo código existir em mais de uma empresa, use esse link. Guarde o código como credencial de acesso ao relógio.
 
-O **Simulador smartwatch** está em `/relogio/simulador_smartwatch/` e usa a moldura do relógio. O **Simulador genérico** está em `/relogio/simulador_generico/` e adapta a interface à largura da tela. Os dois oferecem as mesmas funções de funcionário e mantêm sessões próprias. Links antigos para `/relogio/simulador/` encaminham para o smartwatch.
+O **Simulador smartwatch** está em `/relogio/simulador_smartwatch/` e usa a moldura do relógio. O **Simulador genérico** está em `/relogio/simulador_generico/` e adapta a interface à largura da tela. Ambos mantêm sessões próprias, deixam **Tarefas** e **Aprender** bloqueados e exibem **Conversar** e **Gravar**. **Gravar** precisa das duas integrações configuradas e salva apenas a transcrição. Links antigos para `/relogio/simulador/` encaminham para o smartwatch. [Guia de migração dos simuladores](docs/migracao-simuladores.md)
 
 ## IA e voz ao vivo
 
@@ -62,7 +62,7 @@ O protótipo usa reconhecimento e síntese de voz do navegador e respostas demon
 
 ## Demonstração
 
-Cadastre e vincule o funcionário antes de testar tarefas e treinamentos. Use o nome cadastrado nos exemplos abaixo.
+Cadastre e vincule o funcionário antes de testar tarefas e treinamentos pelo relógio em `/relogio/`. Use o nome cadastrado nos exemplos abaixo.
 
 1. **CEO:** em *Tarefas*, digite *"Peça ao vendedor de teste para conferir a exposição de argamassa até as 10h"* para revisar um rascunho. Com Gemini configurado, clique no microfone, diga *"Bruna tem que conferir a exposição de argamassa"* e clique novamente para delegar. O envio automático exige que o nome transcrito corresponda a um único funcionário ativo da empresa.
 2. **Funcionário (relógio):** o relógio vibra e mostra "1 tarefa nova". Abra **Tarefas** e escolha **Aceitar** ou **Recusar**. Para recusar, escolha ou fale o motivo.

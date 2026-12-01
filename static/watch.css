@@ -26,7 +26,7 @@
 .screen.active { display: grid; gap: 10px; align-content: start; animation: in .18s ease-out; }
 @keyframes in { from { opacity: 0; transform: translateY(6px); } }
 .home-time { text-align: center; padding-top: 6px; }
-.home-time span { display: block; font-family: var(--font-title); font-size: 46px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+.home-time :is(span, time) { display: block; font-family: var(--font-title); font-size: 46px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .home-time small { color: #8fa3ab; font-size: 13px; text-transform: capitalize; }
 .alert-pill { justify-self: center; background: var(--action); color: var(--petroleo); font-weight: 700; font-size: 12.5px; padding: 7px 12px; border-radius: 999px;
   animation: glow 1.6s ease-in-out infinite; }

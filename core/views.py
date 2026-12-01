@@ -22,6 +22,7 @@ from .models import (CatalogItem, KnowledgeDocument, Membership, Mission, Missio
                      SecurityEvent, Training, VoiceLog)
 from .seed import DEMO_CEO_USERNAMES, DEMO_PASSWORD
 from .services import catalog_data, create_draft, manager_intent, metrics, validate_questions
+from .simulator_recordings import RecordingUnavailable, recording_destination
 from .watch_session import SIMULATOR_PATHS
 
 CEO = Membership.MANAGER
@@ -285,7 +286,7 @@ def watch(request):
     if request.method == "POST":
         return redirect(route)
     if m.role == EMPLOYEE:
-        return render(request, "watch.html", {
+        return render(request, "simulator.html" if request.simulator_route else "watch.html", {
             "member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY),
             "pairing_url": watch_url(m.tenant.slug, route),
             "watch_logout": reverse(f"{route}_logout" if request.simulator_route else "logout"),
@@ -421,6 +422,9 @@ def state(request):
     base = {"me": {"id": request.user.id, "name": m.display_name, "role": m.role},
             "tenant": {"name": request.tenant.name, "segment": request.tenant.get_segment_display(), "city": request.tenant.city},
             "server_time": iso(timezone.now()), "ai_enabled": bool(os.getenv("OPENAI_API_KEY", "").strip())}
+
+    if request.simulator_route:
+        return JsonResponse({"me": base["me"]})
 
     if m.role == EMPLOYEE:
         return JsonResponse({**base, **employee_view(request.tenant, request.user)})
@@ -739,6 +743,36 @@ def training_delete(request, training_id):
 
 # --------------------------------------------------------------------------- API: gravações
 
+@never_cache
+@require_http_methods(["GET", "POST"])
+@api(roles=[EMPLOYEE])
+def simulator_recordings(request):
+    if request.method == "POST":
+        if request.content_type != "application/json":
+            raise ApiError("Envie somente a transcrição em JSON.", 415)
+        data = body(request)
+        if data.keys() - {"confirmed", "transcript", "duration_s"}:
+            raise ApiError("A gravação aceita apenas texto, duração e confirmação.")
+        if data.get("confirmed") is not True:
+            raise ApiError("Revise e confirme a transcrição antes de salvar.")
+        transcript = text_field(data, "transcript", 8000)
+        duration_s = data.get("duration_s")
+        if type(duration_s) is not int or not 0 <= duration_s <= 480:
+            raise ApiError("Duração inválida.")
+
+    try:
+        base, section_url, save_transcript = recording_destination(request.member)
+        if request.method == "GET":
+            return JsonResponse({"section_url": section_url})
+        record_id = save_transcript(request.member, transcript=transcript, duration_s=duration_s, knowledge_base=base)
+    except RecordingUnavailable as exc:
+        raise ApiError(str(exc), 503) from exc
+    record_id = str(record_id).strip() if record_id is not None else ""
+    if not record_id:
+        raise ApiError("O módulo de gravações não confirmou que o texto foi salvo.", 503)
+    return JsonResponse({"id": record_id}, status=201)
+
+
 @require_POST
 @api(roles=[EMPLOYEE])
 def recording_create(request):
@@ -806,7 +840,7 @@ def recording_delete(request, recording_id):
 @api({CEO, EMPLOYEE})
 def ted_voice(request):
     transcript = text_field(body(request), "transcript", 1000)
-    result = ted.respond(request.member, transcript)
+    result = ted.respond(request.member, transcript, work_modules=not request.simulator_route)
     log = VoiceLog.objects.create(tenant=request.tenant, user=request.user, channel="voice", transcript=transcript,
                                   intent=result["intent"], reply=result["reply"], mode=result["mode"])
     return JsonResponse({"log_id": log.id, **result})

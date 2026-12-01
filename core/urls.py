@@ -16,13 +16,20 @@ watch_api = [
     path("voice/<int:log_id>/feedback/", views.voice_feedback),
 ]
 
+simulator_api = [
+    path("state/", views.state),
+    path("recordings/", views.simulator_recordings),
+    path("ted/", views.ted_voice),
+    path("voice/<int:log_id>/feedback/", views.voice_feedback),
+]
+
 def simulator_urls(name, mount):
     prefix = mount.lstrip("/")
     return [
         path(prefix, views.watch, name=name),
         path(prefix + "vinculacao/", views.watch_pairing_status, name=f"{name}_pairing_status"),
         path(prefix + "sair/", views.logout_view, name=f"{name}_logout"),
-        path(prefix + "api/", include(watch_api)),
+        path(prefix + "api/", include(simulator_api)),
     ]
 
 

@@ -20,9 +20,11 @@ def _open_missions_reply(missions):
             {"missions": [str(mission.id) for mission in missions]})
 
 
-def operational_response(member, text):
+def operational_response(member, text, *, work_modules=True):
     """Consulta tarefas e testes atribuídos ao funcionário e o catálogo autorizado."""
     intent = seller_intent(text)
+    if not work_modules and intent != "lookup_catalog":
+        return "Tarefas e Aprender estão indisponíveis neste simulador.", {}, "module_unavailable"
     missions = Mission.objects.filter(tenant_id=member.tenant_id, assignee_id=member.user_id).order_by("created_at")
     if intent == "get_my_missions":
         reply, payload = _open_missions_reply(list(missions.filter(status__in=[Mission.SENT, Mission.ACCEPTED])))
@@ -77,11 +79,11 @@ def _strategic_response(member, text):
     return reply, {}, "team_status"
 
 
-def respond(member, transcript):
+def respond(member, transcript, *, work_modules=True):
     if member.role == Membership.MANAGER:
         reply, payload, intent = _strategic_response(member, transcript)
         profile = "strategic"
     else:
-        reply, payload, intent = operational_response(member, transcript)
+        reply, payload, intent = operational_response(member, transcript, work_modules=work_modules)
         profile = "operational"
     return {"reply": reply, "intent": intent, "profile": profile, "mode": "demo", **payload}
