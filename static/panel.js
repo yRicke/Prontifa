@@ -18,9 +18,13 @@ const COLUMNS = [
 
 /* ---------- navegação ---------- */
 $$(".side nav button").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.view !== "missions") cancelMissionVoice?.();
+  if (b.dataset.view !== "tests") cancelTrainingVoice?.();
   $$(".side nav button").forEach((x) => x.classList.toggle("active", x === b));
   $$("[data-section]").forEach((s) => s.classList.toggle("hidden", s.dataset.section !== b.dataset.view));
   if (b.dataset.view === "catalog") loadCatalog();
+  if (b.dataset.view === "knowledge") loadKnowledge().catch((err) => toast(err.message, true));
+  if (b.dataset.view === "evidence") loadReports().catch((err) => toast(err.message, true));
 }));
 
 /* ---------- estado ---------- */
@@ -39,11 +43,16 @@ function fillEmployeeSelects() {
   if (!a.dataset.filled) { a.innerHTML = '<option value="">Selecione…</option>' + opts; a.dataset.filled = "1"; }
   const t = $("#t-assignee");
   if (!t.dataset.filled) { t.innerHTML = '<option value="all">Todos os funcionários</option>' + opts; t.dataset.filled = "1"; }
+  const training = $("#training-assignee");
+  const selected = training.value;
+  training.innerHTML = '<option value="">Selecione…</option>' + opts;
+  if (state.employees.some((employee) => String(employee.id) === selected)) training.value = selected;
 }
 
 function render() {
   const m = state.metrics;
-  $("#mode-pill").innerHTML = state.ai_enabled ? "IA: <b>provedor externo + validação</b>" : "IA: <b>regras locais (demo, sem internet)</b>";
+  const mode = liveEnabled ? "Gemini · voz e treinamentos" : state.ai_enabled ? "provedor externo + validação" : "regras locais (demo)";
+  $("#mode-pill").innerHTML = `IA: <b>${mode}</b>`;
   fillEmployeeSelects();
 
   const kpi = (label, value, hint, pct) => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div>
@@ -187,11 +196,87 @@ $("#draft").addEventListener("submit", async (e) => {
   }
 });
 
-const idleHint = $("#ptt-hint").innerHTML;
-setupPTT({ button: $("#ptt"), hint: $("#ptt-hint"), idleHint, fallbackInput: $("#command"),
-  onFinal: (text) => { $("#command").value = text; sendCommand(text, "voice"); } });
+async function delegateVoice(text, key = uuid()) {
+  const reply = $("#assistant-reply");
+  closeDraft();
+  reply.classList.remove("hidden");
+  reply.innerHTML = '<p class="sub">Identificando o funcionário e a tarefa…</p>';
+  try {
+    const { mission } = await api("/api/missions/delegate/", {
+      method: "POST", body: { text, idempotency_key: key },
+    });
+    reply.textContent = `${mission.title} · enviada ao relógio de ${mission.assignee_name}.`;
+    $("#command").value = "";
+    refresh().catch(() => {});
+  } catch (err) {
+    reply.innerHTML = `<div class="warn-box">${esc(err.message)}</div>`;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn btn-ghost btn-sm";
+    const rejected = err.status === 400;
+    retry.textContent = rejected ? "Revisar como rascunho" : "Tentar o envio por voz novamente";
+    retry.addEventListener("click", () => rejected ? sendCommand(text, "voice") : delegateVoice(text, key));
+    reply.appendChild(retry);
+  }
+}
+
+const cancelMissionVoice = setupVoiceButton({ button: $("#ptt"), hint: $("#ptt-hint"), idleHint: $("#ptt-hint").innerHTML, fallbackInput: $("#command"),
+  onFinal: (text) => {
+    $("#command").value = text;
+    return liveEnabled ? delegateVoice(text) : sendCommand(text, "voice");
+  } });
 
 /* ---------- testes ---------- */
+let trainingAttempt;
+let trainingBusy = false;
+async function sendGeneratedTraining(text, assignee, source = "text") {
+  if (trainingBusy) return;
+  const body = { text, assignee_id: assignee, source };
+  const signature = JSON.stringify(body);
+  if (trainingAttempt?.signature !== signature) trainingAttempt = { signature, key: uuid() };
+  body.idempotency_key = trainingAttempt.key;
+  const result = $("#training-result");
+  const button = $("#training-send");
+  const mic = $("#training-mic");
+  trainingBusy = true;
+  button.disabled = true;
+  mic.disabled = true;
+  result.hidden = false;
+  result.textContent = "Gerando orientações e perguntas…";
+  try {
+    const { training } = await api("/api/trainings/generate/", { method: "POST", body });
+    result.textContent = `${training.title} · enviado ao relógio de ${training.assignee_name}.`;
+    $("#training-text").value = "";
+    trainingAttempt = null;
+    refresh().catch(() => {});
+  } catch (err) {
+    result.textContent = err.message;
+    if (source === "voice") {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "btn btn-ghost btn-sm";
+      retry.textContent = "Tentar o envio por voz novamente";
+      retry.addEventListener("click", () => sendGeneratedTraining(text, null, "voice"));
+      result.append(" ", retry);
+    }
+  } finally {
+    trainingBusy = false;
+    button.disabled = false;
+    mic.disabled = false;
+  }
+}
+
+$("#training-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if ($("#training-mic").getAttribute("aria-pressed") === "true") return;
+  sendGeneratedTraining($("#training-text").value.trim(), Number($("#training-assignee").value) || null);
+});
+const cancelTrainingVoice = setupVoiceButton({ button: $("#training-mic"), hint: $("#training-hint"), idleHint: $("#training-hint").innerHTML,
+  fallbackInput: $("#training-text"), geminiOnly: true, onFinal: (text) => {
+    $("#training-text").value = text;
+    return sendGeneratedTraining(text, null, "voice");
+  } });
+
 function questionBlock(n) {
   const el = document.createElement("fieldset");
   el.className = "qblock";
@@ -233,7 +318,8 @@ $("#test-form").addEventListener("submit", async (e) => {
 
 function renderTests() {
   $("#test-rows").innerHTML = state.trainings.length ? state.trainings.map((t) => `<tr>
-    <td><b>${esc(t.title)}</b><br><span style="color:var(--muted-ink)">${t.questions.length} pergunta(s)</span></td>
+    <td><b>${esc(t.title)}</b><br><span style="color:var(--muted-ink)">${t.questions.length} pergunta(s)</span>
+      ${t.instructions ? `<details><summary>Orientações</summary><p class="training-instructions">${esc(t.instructions)}</p></details>` : ""}</td>
     <td>${esc(t.assignee_name)}</td>
     <td>${t.completed_at ? `<span class="${t.score >= 70 ? "ok" : "bad"}">${t.score}%</span> · ${dayTime(t.completed_at)}` : '<span class="chip sent">Aguardando</span>'}</td>
     <td><button class="btn btn-danger-ghost btn-sm" data-del-test="${t.id}">Excluir</button></td></tr>`).join("")
@@ -244,6 +330,61 @@ $("#test-rows").addEventListener("click", async (e) => {
   if (!b || !confirm("Excluir este teste?")) return;
   try { await api(`/api/trainings/${b.dataset.delTest}/delete/`, { method: "POST", body: {} }); await refresh(); }
   catch (err) { toast(err.message, true); }
+});
+
+/* ---------- base de conhecimento e relatórios ---------- */
+async function loadKnowledge() {
+  const { documents } = await api("/api/knowledge/");
+  $("#knowledge-rows").innerHTML = documents.length ? documents.map((doc) => `<tr>
+    <td><b>${esc(doc.name)}</b><br><small>${dayTime(doc.created_at)}</small></td>
+    <td>${doc.has_text ? "Disponível para treinamentos" : "PDF sem texto pesquisável"}</td>
+    <td><a class="btn btn-ghost btn-sm" href="/api/knowledge/${encodeURIComponent(doc.id)}/pdf/">Baixar PDF</a></td>
+  </tr>`).join("") : '<tr><td colspan="3" class="empty">Nenhum PDF cadastrado.</td></tr>';
+}
+
+$("#knowledge-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const button = $("button[type=submit]", form);
+  button.disabled = true;
+  try {
+    await api("/api/knowledge/", { method: "POST", body: new FormData(form) });
+    form.reset();
+    toast("PDF cadastrado.");
+    await loadKnowledge();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function loadReports() {
+  const { reports } = await api("/api/reports/");
+  const date = (value) => new Date(value).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const counts = (m) => `<span>Enviadas <b>${m.by_status.sent}</b></span><span>Aceitas <b>${m.by_status.accepted}</b></span>
+    <span>Concluídas <b>${m.by_status.completed}</b></span><span>Recusadas <b>${m.by_status.rejected}</b></span>
+    <span>Testes respondidos <b>${m.tests_done}</b></span><span>Nota média <b>${m.tests_avg === null ? "—" : m.tests_avg + "%"}</b></span>`;
+  $("#report-list").innerHTML = reports.length ? reports.map((r, i) => `<details class="card" ${i === 0 ? "open" : ""}>
+    <summary>${date(r.period_start)} a ${date(r.period_end)} · gerado às ${hhmm(r.period_end)}</summary>
+    <div class="report-metrics">${counts(r.metrics)}</div>
+    <div class="report-employees"><table class="data"><thead><tr><th>Funcionário</th><th>Indicadores</th></tr></thead>
+      <tbody>${Object.values(r.employees).map((e) => `<tr><td>${esc(e.nome)}</td><td><div class="report-metrics">${counts(e.metricas)}</div></td></tr>`).join("")}</tbody>
+    </table></div></details>`).join("") : '<div class="card empty">Nenhum relatório gerado.</div>';
+}
+
+$("#report-generate").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    await api("/api/reports/", { method: "POST" });
+    await loadReports();
+    toast("Relatório gerado.");
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 /* ---------- produtos ---------- */

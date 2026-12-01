@@ -104,7 +104,7 @@
         <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Gravar</h2><span class="mini-clock"></span></header>
         <div id="rec-idle" class="rec">
           <button class="rec-btn" id="rec-start" aria-label="Iniciar gravação"><i></i></button>
-          <p class="hint">Toque para gravar. Só grava enquanto você mandar.</p>
+          <p class="hint" id="rec-setup" role="status">Toque para gravar.</p>
           <p class="fine">Não grave clientes ou terceiros sem autorização.</p>
         </div>
         <div id="rec-live" class="rec hidden">
@@ -133,5 +133,6 @@
 {% block scripts %}
 <script>window.PRONTIFA = { mirror: {{ mirror|yesno:"true,false" }}, name: "{{ member.display_name|escapejs }}" };</script>
 <script src="{% static 'common.js' %}"></script>
+<script src="{% static 'live.js' %}" data-enabled="{{ live_transcription|yesno:'true,false' }}"></script>
 <script src="{% static 'watch.js' %}"></script>
 {% endblock %}

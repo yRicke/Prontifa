@@ -14,18 +14,23 @@ function csrfToken() {
 }
 
 async function api(path, { method = "GET", body } = {}) {
+  const isForm = body instanceof FormData;
   const response = await fetch(path, {
     method,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrfToken() },
+    body: isForm || body === undefined ? body : JSON.stringify(body),
   });
   if (response.status === 401) {
     window.location.href = "/entrar/";
     throw new Error("Sessão expirada.");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Falha na comunicação. Tente novamente.");
+  if (!response.ok) {
+    const error = new Error(data.error || "Falha na comunicação. Tente novamente.");
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -173,6 +178,13 @@ function setupPTT({ button, hint, idleHint, onFinal, fallbackInput }) {
     if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); listening ? stop() : start(); }
   });
   button.addEventListener("contextmenu", (e) => e.preventDefault());
+  return () => {
+    if (rec && listening) {
+      finalText = "";
+      rec.onresult = null;
+      rec.abort();
+    }
+  };
 }
 
 /* Registro de acerto/falha de cada comando: base da métrica de voz (meta proposta ≥ 90%). */

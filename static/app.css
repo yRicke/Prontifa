@@ -135,6 +135,14 @@ textarea.input { resize: vertical; min-height: 76px; line-height: 1.45; }
 .composer-voice .ptt svg { width: 26px; height: 26px; }
 .composer-voice p { font-size: 13px; color: #b5c4ca; line-height: 1.45; }
 .composer-voice p b { color: var(--white); display: block; font-size: 14px; }
+.operation-stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.operation-stack .composer { position: static; }
+.operation-stack details[open] > summary { margin-bottom: 16px; }
+.operation-stack summary { cursor: pointer; font-weight: 700; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-metrics { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.report-employees { margin-top: 12px; overflow: auto; }
+.training-instructions { white-space: pre-wrap; overflow-wrap: anywhere; }
 .interim { font-style: italic; color: var(--action) !important; }
 .draft { display: grid; gap: 12px; border: 2px solid var(--action); border-radius: 12px; padding: 14px; background: #f4fffc; }
 .draft-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--action-ink);

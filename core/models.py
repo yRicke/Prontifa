@@ -159,6 +159,8 @@ class Training(models.Model):
     creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_trainings")
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="trainings")
     title = models.CharField(max_length=160)
+    instructions = models.TextField(blank=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     # [{"prompt": str, "options": [str, ...], "correct": int}] — "correct" nunca vai para o relógio.
     questions = models.JSONField(default=list)
     answers = models.JSONField(null=True, blank=True)
@@ -168,6 +170,7 @@ class Training(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["tenant", "idempotency_key"], name="unique_training_idempotency")]
 
 
 def recording_path(instance, filename):
@@ -189,3 +192,32 @@ class Recording(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+def knowledge_path(document, filename):
+    return f"knowledge/{document.tenant_id}/{document.id}.pdf"
+
+
+class KnowledgeDocument(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="knowledge_documents")
+    uploader = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    name = models.CharField(max_length=160)
+    pdf = models.FileField(upload_to=knowledge_path)
+    passages = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class Report(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="reports")
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    period_start = models.DateTimeField()
+    period_end = models.DateTimeField()
+    snapshot = models.JSONField()
+
+    class Meta:
+        ordering = ["-period_end"]

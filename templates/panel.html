@@ -13,10 +13,11 @@
     </a>
     <nav aria-label="Seções">
       <button class="active" data-view="missions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l5 5L20 6"/></svg>Tarefas</button>
-      <button data-view="tests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M7 10.5V16c3 2 7 2 10 0v-5.5"/></svg>Testes</button>
+      <button data-view="tests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M7 10.5V16c3 2 7 2 10 0v-5.5"/></svg>Treinamentos</button>
       <button data-view="catalog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/></svg>Produtos</button>
       <button data-view="recordings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Gravações</button>
-      <button data-view="evidence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg>Evidências</button>
+      <button data-view="knowledge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/></svg>Base de conhecimento</button>
+      <button data-view="evidence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg>Relatórios</button>
       <button data-view="voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg>Conversas</button>
     </nav>
     <div class="side-foot">
@@ -30,17 +31,20 @@
     <section data-section="missions" style="display:grid;gap:22px">
       <header class="page-head">
         <div><h1>Tarefas</h1><p>Você cria e envia; o funcionário recebe no relógio e aceita ou recusa dizendo o motivo.</p></div>
-        <span class="mode-pill" id="mode-pill">IA: <b>regras locais (demo)</b></span>
+        <span class="mode-pill" id="mode-pill">IA: <b>{% if live_transcription %}Gemini · voz e treinamentos{% else %}regras locais (demo){% endif %}</b></span>
       </header>
       <div class="kpis" id="kpis"></div>
       <div class="grid-missions">
         <div class="card composer">
-          <div><h2>Nova tarefa</h2><p class="sub">Fale ou digite. A IA monta um rascunho; nada é enviado sem a sua confirmação.</p></div>
+          <div><h2>Nova tarefa</h2><p class="sub">Digite para revisar um rascunho ou delegue por voz informando o nome do funcionário.</p></div>
           <div class="composer-voice">
-            <button class="ptt" id="ptt" aria-label="Segure para falar">
+            <button type="button" class="ptt" id="ptt" aria-label="{% if live_transcription %}Delegar tarefa por voz{% else %}Ditado para rascunho{% endif %}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
-            <p id="ptt-hint"><b>Segure para falar</b>Ex.: “Peça ao vendedor de teste para conferir a exposição de argamassa até as 10h”.</p>
+            <p id="ptt-hint" aria-live="polite">
+              {% if live_transcription %}<b>Delegar por voz</b> Toque para falar e toque novamente para transcrever e enviar.
+              {% else %}<b>Ditar rascunho</b> Segure para falar. Configure o Gemini para delegar por voz.{% endif %}
+            </p>
           </div>
           <form id="command-form" style="display:grid;gap:10px">
             <label class="sr-only" for="command">Comando</label>
@@ -69,9 +73,26 @@
 
     <!-- TESTES -->
     <section data-section="tests" class="hidden" style="display:grid;gap:22px">
-      <header class="page-head"><div><h1>Testes</h1><p>Questionários sobre a função. O funcionário responde no relógio; a nota aparece aqui.</p></div></header>
+      <header class="page-head"><div><h1>Treinamentos</h1><p>Envie orientações e testes ao relógio e acompanhe as notas.</p></div></header>
       <div class="grid-missions">
-        <form class="card composer" id="test-form">
+        <div class="operation-stack">
+        <form class="card composer" id="training-form">
+          <h2>Novo treinamento com IA</h2>
+          <div class="field"><label for="training-assignee">Funcionário</label><select class="input" id="training-assignee" aria-describedby="training-target-hint"></select>
+            <p class="sub" id="training-target-hint">Selecione na lista ou cite o nome na orientação.</p></div>
+          <div class="field"><label for="training-text">O que precisa ser treinado?</label><textarea class="input" id="training-text" required maxlength="3000" placeholder="Ex.: Melhorar a conferência das etiquetas de argamassa."></textarea></div>
+          <button type="submit" id="training-send" class="btn btn-action">Gerar e enviar treinamento</button>
+          <div class="composer-voice">
+            <button type="button" class="ptt" id="training-mic" aria-label="Gerar treinamento por voz">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <p id="training-hint" aria-live="polite"><b>Gerar por voz</b> Diga o nome do funcionário e o que ele precisa melhorar. Toque novamente para gerar e enviar.</p>
+          </div>
+          <p id="training-result" class="sub" role="status" hidden></p>
+        </form>
+        <details class="card">
+        <summary>Criar teste manualmente</summary>
+        <form class="operation-stack" id="test-form">
           <div><h2>Novo teste</h2><p class="sub">Até 20 perguntas, 2 a 4 alternativas. Marque a correta.</p></div>
           <div class="field"><label for="t-title">Título</label><input class="input" id="t-title" maxlength="160" placeholder="Ex.: Exposição de argamassa" required></div>
           <div class="field"><label for="t-assignee">Para</label><select class="input" id="t-assignee"></select></div>
@@ -79,6 +100,8 @@
           <button type="button" class="btn btn-ghost" id="t-add">+ Adicionar pergunta</button>
           <button type="submit" class="btn btn-action">Enviar teste ao relógio</button>
         </form>
+        </details>
+        </div>
         <div class="card" style="overflow:auto"><table class="data"><thead><tr><th>Teste</th><th>Funcionário</th><th>Situação</th><th></th></tr></thead><tbody id="test-rows"></tbody></table></div>
       </div>
     </section>
@@ -104,6 +127,18 @@
       </div>
     </section>
 
+    <section data-section="knowledge" class="hidden operation-stack">
+      <header class="page-head"><div><h1>Base de conhecimento</h1><p>Cadastre os manuais e procedimentos que podem servir de referência para os treinamentos.</p></div></header>
+      <div class="grid-missions">
+        <form class="card operation-stack" id="knowledge-form">
+          <div class="field"><label for="knowledge-pdf">Arquivo PDF</label><input class="input" type="file" id="knowledge-pdf" name="pdf" accept=".pdf,application/pdf" required></div>
+          <p class="sub">Até 10 MB e 150 páginas. PDFs com texto pesquisável entram na geração dos treinamentos.</p>
+          <button type="submit" class="btn btn-action">Cadastrar PDF</button>
+        </form>
+        <div class="card" style="overflow:auto"><table class="data"><thead><tr><th>Documento</th><th>Situação</th><th></th></tr></thead><tbody id="knowledge-rows"></tbody></table></div>
+      </div>
+    </section>
+
     <!-- GRAVAÇÕES -->
     <section data-section="recordings" class="hidden" style="display:grid;gap:22px">
       <header class="page-head"><div><h1>Gravações</h1><p>Áudios gravados pelos funcionários no relógio, sempre por ação explícita e revisados antes do envio.</p></div></header>
@@ -113,9 +148,14 @@
     <!-- EVIDÊNCIAS -->
     <section data-section="evidence" class="hidden" style="display:grid;gap:22px">
       <header class="page-head">
-        <div><h1>Evidências da fase</h1><p>Parâmetros iniciais de aceitação propostos no Manual de Campo. Não são resultados nem garantias.</p></div>
-        <a class="btn btn-dark" href="/api/export.csv">Exportar CSV de tarefas</a>
+        <div><h1>Relatórios</h1><p>Registre as métricas das tarefas e dos treinamentos cadastrados nos últimos 30 dias.</p></div>
+        <div class="report-actions">
+          <button class="btn btn-action" type="button" id="report-generate">Gerar Relatório</button>
+          <a class="btn btn-dark" href="/api/export.csv">Exportar CSV de tarefas</a>
+        </div>
       </header>
+      <div id="report-list" class="operation-stack" aria-live="polite"></div>
+      <h2>Metas da fase</h2>
       <div class="goal-grid" id="goals"></div>
       <div class="card"><h2>Como evitar conclusões erradas</h2><p class="sub">Use tarefas de dificuldade semelhante e registre n, falhas, interrupções, ajuda e condições da rede. Poucos testes geram sinais de viabilidade, não prova de ganho comercial. Não usar o teste para avaliar desempenho individual.</p></div>
     </section>
@@ -130,5 +170,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'common.js' %}"></script>
+<script src="{% static 'live.js' %}" data-enabled="{{ live_transcription|yesno:'true,false' }}"></script>
 <script src="{% static 'panel.js' %}"></script>
 {% endblock %}

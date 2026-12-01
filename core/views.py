@@ -11,9 +11,12 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .models import CatalogItem, Membership, Mission, MissionEvent, Recording, SecurityEvent, Training, VoiceLog
+from . import ai, operations
+from .models import (CatalogItem, KnowledgeDocument, Membership, Mission, MissionEvent, Recording, Report,
+                     SecurityEvent, Training, VoiceLog)
 from .seed import DEMO_PASSWORD
 from .services import (catalog_data, create_draft, lookup_catalog, manager_intent, metrics, seller_intent,
                        validate_questions)
@@ -58,7 +61,7 @@ def api(roles=None):
             request.tenant = m.tenant
             try:
                 return view(request, *args, **kwargs)
-            except ApiError as exc:
+            except (ApiError, ai.ProviderError) as exc:
                 return JsonResponse({"error": str(exc)}, status=exc.status)
 
         return wrapper
@@ -103,7 +106,8 @@ def mission_data(m):
 def training_data(t, for_ceo=False):
     questions = t.questions if for_ceo else [{"prompt": q["prompt"], "options": q["options"]} for q in t.questions]
     data = {"id": str(t.id), "title": t.title, "assignee_id": t.assignee_id, "assignee_name": t.assignee.membership.display_name,
-            "questions": questions, "score": t.score, "completed_at": iso(t.completed_at), "created_at": iso(t.created_at)}
+            "questions": questions, "instructions": t.instructions, "score": t.score,
+            "completed_at": iso(t.completed_at), "created_at": iso(t.created_at)}
     if for_ceo:
         data["answers"] = t.answers
     return data
@@ -116,7 +120,7 @@ def recording_data(r):
 
 def employees_of(tenant):
     return [{"id": m.user_id, "name": m.display_name}
-            for m in tenant.members.filter(role=EMPLOYEE).order_by("display_name")]
+            for m in tenant.members.filter(role=EMPLOYEE, user__is_active=True).order_by("display_name")]
 
 
 def missions_qs(request):
@@ -205,7 +209,7 @@ def panel(request):
         return redirect("login")
     if m.role != CEO:
         return redirect("watch")
-    return render(request, "panel.html", {"member": m})
+    return render(request, "panel.html", {"member": m, "live_transcription": bool(settings.GEMINI_API_KEY)})
 
 
 @ensure_csrf_cookie
@@ -215,7 +219,7 @@ def watch(request):
     if not m:
         return redirect("login")
     if m.role == EMPLOYEE:
-        return render(request, "watch.html", {"member": m, "mirror": False})
+        return render(request, "watch.html", {"member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY)})
     employees = employees_of(m.tenant)
     try:
         selected = int(request.GET.get("funcionario") or (employees[0]["id"] if employees else 0))
@@ -268,12 +272,41 @@ def state(request):
 def mission_create(request):
     data = body(request)
     key = text_field(data, "idempotency_key", 64)
+    return save_mission(request, data, key)
+
+
+@require_POST
+@api(roles=[CEO])
+def mission_delegate(request):
+    data = body(request)
+    key = text_field(data, "idempotency_key", 64)
+    existing = Mission.objects.filter(tenant=request.tenant, idempotency_key=key).first()
+    if existing:
+        return JsonResponse({"mission": mission_data(existing), "duplicate": True})
+    command = text_field(data, "text", 1000)
+    try:
+        draft = operations.interpret_mission(request.tenant, command)
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    if not draft.get("title"):
+        raise ApiError("Diga qual tarefa o funcionário deve realizar.")
+    return save_mission(request, draft, key, log_delegation=True)
+
+
+def save_mission(request, data, key, log_delegation=False):
     existing = Mission.objects.filter(tenant=request.tenant, idempotency_key=key).first()
     if existing:  # Reenvio seguro após falha de rede: devolve a mesma tarefa.
         return JsonResponse({"mission": mission_data(existing), "duplicate": True}, status=200)
     title = text_field(data, "title", 160)
     description = text_field(data, "description", 2000, required=False)
-    assignee = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE, user_id=data.get("assignee_id")).first()
+    assignee_id = data.get("assignee_id")
+    assignee = None
+    if type(assignee_id) in (int, str):
+        try:
+            assignee = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE, user_id=assignee_id,
+                                                 user__is_active=True).first()
+        except ValueError:
+            pass
     if not assignee:
         deny(request, "assignee_not_in_tenant", str(data.get("assignee_id")))
         raise ApiError("Selecione um funcionário desta empresa.")
@@ -294,8 +327,14 @@ def mission_create(request):
             )
             record(mission, "mission_created", request.user, title=title, source=source)
             record(mission, "assigned", request.user, assignee_id=assignee.user_id)
+            if log_delegation:
+                VoiceLog.objects.create(tenant=request.tenant, user=request.user, channel="voice", mode="ai",
+                                        transcript=mission.origin_text, intent="delegate_mission",
+                                        reply=f"{title}. Tarefa enviada para {assignee.display_name}.")
     except IntegrityError:
-        mission = Mission.objects.get(tenant=request.tenant, idempotency_key=key)
+        mission = Mission.objects.filter(tenant=request.tenant, idempotency_key=key).first()
+        if not mission:
+            raise
         return JsonResponse({"mission": mission_data(mission), "duplicate": True}, status=200)
     return JsonResponse({"mission": mission_data(mission), "duplicate": False}, status=201)
 
@@ -374,6 +413,107 @@ def training_create(request):
     created = [Training.objects.create(tenant=request.tenant, creator=request.user, assignee=m.user, title=title, questions=questions)
                for m in members]
     return JsonResponse({"created": len(created)}, status=201)
+
+
+@require_POST
+@api(roles=[CEO])
+def training_generate(request):
+    data = body(request)
+    key = text_field(data, "idempotency_key", 64)
+    existing = Training.objects.filter(tenant=request.tenant, idempotency_key=key).first()
+    if existing:
+        return JsonResponse({"training": training_data(existing, for_ceo=True), "duplicate": True})
+    text = text_field(data, "text", 3000)
+    target = data.get("assignee_id")
+    if target is None:
+        try:
+            member = operations.identify_employee(request.tenant, text)
+        except ValueError as exc:
+            raise ApiError(str(exc)) from exc
+    else:
+        if type(target) is not int or target <= 0:
+            raise ApiError("Selecione um funcionário da empresa.")
+        member = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE, user_id=target,
+                                           user__is_active=True).first()
+        if not member:
+            raise ApiError("Selecione um funcionário da empresa.")
+    context = operations.training_context(request.tenant, member, text)
+    generated = operations.generate_training(context)
+    try:
+        title = text_field(generated, "title", 160)
+        instructions = text_field(generated, "instructions", 4000)
+        questions = validate_questions(generated.get("questions"))
+    except (ApiError, ValueError) as exc:
+        raise ApiError("O Gemini retornou um treinamento incompleto. Tente gerar novamente.", 502) from exc
+
+    training, created = Training.objects.get_or_create(tenant=request.tenant, idempotency_key=key, defaults={
+        "creator": request.user, "assignee_id": member.user_id, "title": title, "instructions": instructions,
+        "questions": questions,
+    })
+    return JsonResponse({"training": training_data(training, for_ceo=True), "duplicate": not created},
+                        status=201 if created else 200)
+
+
+@never_cache
+@require_POST
+@api()
+def transcription_session(request):
+    return JsonResponse(ai.transcription_session(body(request).get("manual_turn") is True))
+
+
+def knowledge_data(document):
+    return {"id": str(document.id), "name": document.name, "has_text": bool(document.passages),
+            "created_at": iso(document.created_at)}
+
+
+@require_http_methods(["GET", "POST"])
+@api(roles=[CEO])
+def knowledge_documents(request):
+    if request.method == "GET":
+        documents = KnowledgeDocument.objects.filter(tenant=request.tenant)
+        return JsonResponse({"documents": [knowledge_data(doc) for doc in documents.iterator()]})
+    file = request.FILES.get("pdf")
+    if file is None or not file.name.lower().endswith(".pdf"):
+        raise ApiError("Selecione um arquivo PDF.")
+    try:
+        passages = operations.extract_pdf(file)
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    document = KnowledgeDocument(tenant=request.tenant, uploader=request.user, name=file.name[:160], passages=passages)
+    document.pdf.save(file.name, file, save=False)
+    try:
+        document.save()
+    except Exception:
+        document.pdf.delete(save=False)
+        raise
+    return JsonResponse({"document": knowledge_data(document)}, status=201)
+
+
+@never_cache
+@require_http_methods(["GET"])
+@api(roles=[CEO])
+def knowledge_pdf(request, document_id):
+    document = KnowledgeDocument.objects.filter(tenant=request.tenant, pk=document_id).first()
+    if not document:
+        raise ApiError("PDF não encontrado.", 404)
+    try:
+        stream = document.pdf.open("rb")
+    except FileNotFoundError as exc:
+        raise ApiError("PDF indisponível.", 404) from exc
+    return FileResponse(stream, as_attachment=True, filename=document.name, content_type="application/pdf")
+
+
+def report_data(report):
+    return {"id": str(report.id), "period_start": iso(report.period_start), "period_end": iso(report.period_end),
+            **report.snapshot}
+
+
+@require_http_methods(["GET", "POST"])
+@api(roles=[CEO])
+def reports(request):
+    if request.method == "GET":
+        return JsonResponse({"reports": [report_data(report) for report in Report.objects.filter(tenant=request.tenant)[:20]]})
+    return JsonResponse({"report": report_data(operations.generate_report(request.tenant, request.user))}, status=201)
 
 
 @require_POST

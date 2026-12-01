@@ -4,7 +4,7 @@
 
 MVP da Fase 1 com dois perfis:
 
-- **CEO:** usa o **painel** no computador. É o único que cria tarefas, lança produtos e monta testes. Também ouve as gravações, vê as recusas com o motivo e pode **abrir o relógio** de qualquer funcionário na tela.
+- **CEO:** usa o **painel** para criar tarefas, enviar treinamentos, lançar produtos, cadastrar PDFs e gerar relatórios. Também ouve as gravações, vê os motivos das recusas e pode **abrir o relógio** de qualquer funcionário na tela.
 - **Funcionário:** só tem o **relógio**, simulado na tela enquanto o hardware não existe. São quatro funções:
   1. **Tarefas:** recebe o que o CEO criou e **aceita** ou **recusa**. Para recusar, precisa dizer o motivo. Depois de aceitar, conclui.
   2. **Conversar:** fala ou digita com o agente de IA (produtos, tarefas, testes).
@@ -33,19 +33,29 @@ Abra http://127.0.0.1:8000/. Com `DJANGO_DEBUG=1`, a tela de login lista as cont
 | `ceo.goldko`, `ceo.agro`, `ceo.autopecas` | CEO das outras empresas de teste | `/painel/` |
 | `vendedor.goldko`, `vendedor.agro`, `vendedor.autopecas` | Funcionário | `/relogio/` |
 
-> **Atualizando de uma versão anterior?** O modelo de dados mudou. Apague o `db.sqlite3` (e a pasta `media/`, se existir) e rode `migrate` e `seed_demo` de novo.
+Para atualizar o banco existente, execute `python manage.py migrate`. Se a tela de login local estiver sem as contas de demonstração, execute `python manage.py seed_demo`.
+
+## IA e voz ao vivo
+
+Crie uma chave em um projeto no nível gratuito do [Google AI Studio](https://aistudio.google.com/apikey) e configure `GEMINI_API_KEY` no `.env`. Reinicie o servidor. Por padrão, o `gemini-3.5-flash-lite` estrutura tarefas e gera treinamentos, e o `gemini-3.5-transcribe-live` produz transcrições parciais e finais em português via WebSocket. O navegador recebe um token de uso único para a sessão de voz. Os limites dependem do projeto. Consulte os [preços](https://aistudio.google.com/docs/pricing) e as [cotas](https://aistudio.google.com/docs/rate-limits).
+
+Use somente dados fictícios no nível gratuito. O Google pode usar os dados enviados para melhorar os produtos. Para gerar um treinamento, o servidor envia a orientação, um resumo das demandas do funcionário, as métricas do último relatório disponível para ele e trechos relevantes dos PDFs da empresa. [Termos de uso do Gemini](https://aistudio.google.com/docs/terms#data-use-unpaid)
+
+Sem a chave, o painel continua aceitando tarefas com rascunho revisável e testes manuais. O reconhecimento de voz do navegador permanece disponível para ditado e gravação quando houver suporte. Relatórios e cadastro de PDFs funcionam sem IA.
 
 ## Demonstração
 
 No mesmo navegador só existe uma sessão por endereço. Para ver CEO e funcionário ao mesmo tempo, abra o CEO em `http://localhost:8000` e o funcionário em `http://127.0.0.1:8000`, ou use o celular.
 
-1. **CEO:** em *Tarefas*, fale ou digite *"Peça ao vendedor de teste para conferir a exposição de argamassa até as 10h"*. A IA monta o rascunho; revise e clique em **Confirmar e enviar ao relógio**.
+1. **CEO:** em *Tarefas*, digite *"Peça ao vendedor de teste para conferir a exposição de argamassa até as 10h"* para revisar um rascunho. Com Gemini configurado, clique no microfone, diga *"Bruna tem que conferir a exposição de argamassa"* e clique novamente para delegar. O envio automático exige que o nome transcrito corresponda a um único funcionário ativo da empresa.
 2. **Funcionário (relógio):** o relógio vibra e mostra "1 tarefa nova". Abra **Tarefas** e escolha **Aceitar** ou **Recusar**. Para recusar, escolha ou fale o motivo.
 3. **CEO:** a tarefa vai para *Aceitas* ou *Recusadas*, e a recusa aparece com o motivo. Use **Trilha** para ver cada horário.
-4. **Teste:** o CEO cria um questionário em *Testes* (ou usa o de exemplo). O funcionário responde em **Teste** e a nota aparece no painel.
+4. **Treinamento:** selecione o funcionário e escreva o que ele precisa praticar. Também é possível citar o nome na orientação digitada ou ditar *"Bruna precisa melhorar a conferência das etiquetas de argamassa"*. O treinamento com orientações e perguntas aparece em **Teste** no relógio. A nota fica no painel.
 5. **Produtos:** o CEO lança um produto em *Produtos*. No relógio, em **Conversar**, pergunte "tem <produto>?": o agente responde com SKU, preço e fonte.
 6. **Gravar:** no relógio, toque em **Gravar**, fale, pare, revise e envie. O CEO ouve em *Gravações*.
 7. **Abrir relógio (CEO):** o botão no painel (ou o nome do funcionário acima das tarefas) mostra o relógio dele em tempo real, só para leitura.
+8. **Base de conhecimento:** cadastre um PDF de até 10 MB e 150 páginas. Documentos digitalizados ficam disponíveis para download. A geração de treinamento usa PDFs com texto pesquisável.
+9. **Relatórios:** use **Gerar Relatório** para salvar uma visão dos últimos 30 dias, com métricas gerais e por funcionário.
 
 ## Regras de segurança do MVP
 
@@ -53,7 +63,7 @@ No mesmo navegador só existe uma sessão por endereço. Para ver CEO e funcion�
 - Só o CEO cria tarefas, testes e produtos. Só o funcionário aceita, recusa, conclui, responde e grava.
 - A recusa exige motivo. Repetir a mesma ação não duplica nada (idempotência), e cada mudança gera evento na trilha.
 - O gabarito do teste nunca vai para o relógio antes da resposta, e cada teste é respondido uma vez.
-- A gravação só acontece por ação explícita e só é enviada depois de revisada. Ela fica em `media/`, fora da pasta pública, e só o CEO da empresa e o autor acessam o áudio pela API. Não há escuta contínua.
+- A gravação só acontece por ação explícita. O funcionário revisa antes de enviar ao CEO. Áudios e PDFs ficam em `media/` e têm acesso controlado pela API.
 - O agente não inventa preço, estoque nem aplicação: cita a fonte do produto e manda dúvidas técnicas para um humano.
 
 ## Arquitetura
@@ -62,9 +72,11 @@ Django 5.2 + SQLite + HTML/CSS/JS sem etapa de build.
 
 - `core/models.py`: `Tenant`, `Membership` (CEO/funcionário), `Mission` (tarefa: enviada → aceita/recusada → concluída), `MissionEvent`, `Training` (teste), `Recording` (gravação), `CatalogItem` (produto), `VoiceLog`, `SecurityEvent`.
 - `core/services.py`: rascunho de tarefa a partir da fala, consulta a produtos, intenções do agente, validação de testes e métricas. Funciona **sem internet**. Com `OPENAI_API_KEY`, o rascunho usa o provedor, com saída validada e confirmação humana.
+- `core/ai.py` e `core/operations.py`: integração com o Gemini, validação do destinatário, seleção de contexto para os treinamentos, relatórios e extração de texto dos PDFs.
 - `core/views.py`: páginas e API.
 - `templates/watch.html` + `static/watch.js` + `static/watch.css`: o relógio.
 - `templates/panel.html` + `static/panel.js`: o painel do CEO.
+- `static/live.js` e `static/pcm-worklet.js`: captura e transcrição de áudio em tempo real.
 
 ## Testes
 

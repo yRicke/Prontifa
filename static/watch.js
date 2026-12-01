@@ -11,6 +11,9 @@ let screen = "home";
 
 /* ---------- navegação entre telas ---------- */
 function go(name) {
+  if (screen === "record" && name !== "record") stopRecording();
+  if (screen === "chat" && name !== "chat") cancelChatVoice?.();
+  if (screen === "reject" && name !== "reject") cancelReasonVoice?.();
   screen = name;
   $$(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
   $("#face").scrollTop = 0;
@@ -179,7 +182,7 @@ $("#reject-send").addEventListener("click", () => taskAction("reject", { reason:
 const reasonHint = document.createElement("p");
 reasonHint.className = "hint";
 $('[data-screen="reject"]').appendChild(reasonHint);
-setupPTT({ button: $("#reason-mic"), hint: reasonHint, idleHint: "", fallbackInput: $("#reason"),
+const cancelReasonVoice = MIRROR ? null : setupVoiceButton({ button: $("#reason-mic"), hint: reasonHint, idleHint: "", fallbackInput: $("#reason"),
   onFinal: (text) => { $("#reason").value = ($("#reason").value + " " + text).trim(); syncRejectBtn(); } });
 
 /* ---------- conversar com o agente ---------- */
@@ -221,7 +224,8 @@ $("#chat-form").addEventListener("submit", (e) => {
   $("#chat-input").value = "";
   ask(text, "text");
 });
-setupPTT({ button: $("#chat-mic"), hint: $("#chat-hint"), idleHint: "Segure o microfone para falar", fallbackInput: $("#chat-input"),
+const cancelChatVoice = MIRROR ? null : setupVoiceButton({ button: $("#chat-mic"), hint: $("#chat-hint"),
+  idleHint: liveEnabled ? "Toque no microfone para falar e toque novamente para enviar" : "Segure o microfone para falar", fallbackInput: $("#chat-input"),
   onFinal: (text) => ask(text, "voice") });
 
 /* ---------- teste (questionário) ---------- */
@@ -249,7 +253,9 @@ function renderQuiz() {
   const { t, i } = quiz;
   const q = t.questions[i];
   $("#quiz-step").textContent = `${i + 1}/${t.questions.length}`;
-  $("#quiz-body").innerHTML = `<p class="q-title">${esc(t.title)}</p><h3>${esc(q.prompt)}</h3>
+  $("#quiz-body").innerHTML = `<p class="q-title">${esc(t.title)}</p>
+    ${t.instructions ? `<details ${i === 0 ? "open" : ""}><summary>Orientações</summary><p class="training-instructions">${esc(t.instructions)}</p></details>` : ""}
+    <h3>${esc(q.prompt)}</h3>
     <div class="options">${q.options.map((o, k) => `<button class="opt" data-opt="${k}">${esc(o)}</button>`).join("")}</div>`;
 }
 
@@ -288,7 +294,12 @@ let recStart = 0;
 let recTimer = null;
 let recBlob = null;
 let recRecognition = null;
+let recSession = null;
 let recText = "";
+let recSeconds = 0;
+let recAudioURL = null;
+let pendingRecording = null;
+let recordingStartId = 0;
 
 function recShow(which) {
   ["idle", "live", "review"].forEach((k) => $(`#rec-${k}`).classList.toggle("hidden", k !== which));
@@ -297,62 +308,127 @@ function recShow(which) {
 $("#rec-start").addEventListener("click", async () => {
   if (MIRROR) return mirrorBlock();
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast("Gravação indisponível neste navegador.", true);
+  const startButton = $("#rec-start");
+  const attempt = ++recordingStartId;
+  startButton.disabled = true;
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch (e) {
-    return toast("Permita o microfone para gravar.", true);
-  }
-  Speech.stop();
-  chunks = [];
-  recText = "";
-  recorder = new MediaRecorder(stream);
-  recorder.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
-  recorder.onstop = () => {
-    stream.getTracks().forEach((tr) => tr.stop());
-    recBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-    $("#rec-audio").src = URL.createObjectURL(recBlob);
-    $("#rec-text").value = recText.trim();
-    recShow("review");
-  };
-  recorder.start(1000);
-  recStart = Date.now();
-  $("#rec-timer").textContent = "00:00";
-  $("#rec-live-text").textContent = "";
-  recTimer = setInterval(() => {
-    const s = Math.floor((Date.now() - recStart) / 1000);
-    $("#rec-timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-  }, 500);
-  // Transcrição ao vivo, quando o navegador oferece (pode processar a voz em serviço externo).
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (Recognition) {
-    recRecognition = new Recognition();
-    recRecognition.lang = "pt-BR";
-    recRecognition.continuous = true;
-    recRecognition.interimResults = true;
-    recRecognition.onresult = (ev) => {
-      let final = "", interim = "";
-      for (const r of ev.results) (r.isFinal ? (final += r[0].transcript + " ") : (interim += r[0].transcript));
-      recText = final;
-      $("#rec-live-text").textContent = (final + interim).slice(-140);
+    if (attempt !== recordingStartId) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    pendingRecording = stream;
+    Speech.stop();
+    chunks = [];
+    recText = "";
+    recSession = null;
+    const liveText = $("#rec-live-text");
+    liveText.textContent = "";
+    if (liveEnabled) {
+      $("#rec-setup").textContent = "Conectando à transcrição ao vivo…";
+      try {
+        recSession = await openLiveTranscription(stream, (final, partial, error) => {
+          recText = [final, partial].filter(Boolean).join(" ");
+          liveText.textContent = error || recText.slice(-300);
+        });
+      } catch (err) {
+        liveText.textContent = `${err.message} O áudio será gravado.`;
+      }
+    }
+    if (attempt !== recordingStartId) {
+      recSession?.close();
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    pendingRecording = null;
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((track) => track.stop());
+      const transcription = recSession;
+      recSession = null;
+      if (transcription) {
+        liveText.textContent = "Finalizando transcrição…";
+        try {
+          const { final, partial } = await transcription.stop();
+          recText = [final, partial].filter(Boolean).join(" ");
+        } catch (err) {
+          toast(err.message, true);
+        } finally {
+          transcription.close();
+        }
+      }
+      recBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      recAudioURL = URL.createObjectURL(recBlob);
+      $("#rec-audio").src = recAudioURL;
+      $("#rec-text").value = recText.trim().slice(0, 8000);
+      $("#rec-stop").disabled = false;
+      recShow("review");
     };
-    recRecognition.onend = () => { if (recorder && recorder.state === "recording") try { recRecognition.start(); } catch (e) { /* */ } };
-    try { recRecognition.start(); } catch (e) { /* segue só com áudio */ }
+    recorder.start(1000);
+    recStart = Date.now();
+    $("#rec-timer").textContent = "00:00";
+    recTimer = setInterval(() => {
+      const s = Math.floor((Date.now() - recStart) / 1000);
+      $("#rec-timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+      if (s >= 480) stopRecording();
+    }, 500);
+    if (!liveEnabled) startBrowserTranscript(liveText);
+    if (navigator.vibrate) navigator.vibrate(40);
+    recShow("live");
+  } catch (err) {
+    recSession?.close();
+    stream?.getTracks().forEach((track) => track.stop());
+    toast(err.name === "NotAllowedError" ? "Permita o microfone para gravar." : "Não foi possível iniciar a gravação.", true);
+  } finally {
+    pendingRecording = null;
+    $("#rec-setup").textContent = "Toque para gravar.";
+    startButton.disabled = false;
   }
-  if (navigator.vibrate) navigator.vibrate(40);
-  recShow("live");
 });
 
-$("#rec-stop").addEventListener("click", () => {
+function startBrowserTranscript(liveText) {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  const recognition = new Recognition();
+  recRecognition = recognition;
+  recognition.lang = "pt-BR";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.onresult = (event) => {
+    recText = Array.from(event.results, (result) => result[0].transcript.trim()).join(" ");
+    liveText.textContent = recText.slice(-300);
+  };
+  try { recognition.start(); } catch { recRecognition = null; }
+}
+
+function stopRecording() {
+  recordingStartId += 1;
+  pendingRecording?.getTracks().forEach((track) => track.stop());
+  if (recorder?.state !== "recording") return;
   clearInterval(recTimer);
-  if (recRecognition) { const r = recRecognition; recRecognition = null; r.onend = null; try { r.stop(); } catch (e) { /* */ } }
-  if (recorder && recorder.state === "recording") recorder.stop();
-});
+  recSeconds = Math.round((Date.now() - recStart) / 1000);
+  if (recRecognition) {
+    try { recRecognition.stop(); } catch { /* o reconhecimento já parou */ }
+    recRecognition = null;
+  }
+  $("#rec-stop").disabled = true;
+  recorder.stop();
+}
+$("#rec-stop").addEventListener("click", stopRecording);
+window.addEventListener("pagehide", stopRecording);
 
-$("#rec-discard").addEventListener("click", () => {
+function clearRecording() {
+  URL.revokeObjectURL(recAudioURL);
+  recAudioURL = null;
   recBlob = null;
   $("#rec-audio").removeAttribute("src");
   recShow("idle");
+}
+
+$("#rec-discard").addEventListener("click", () => {
+  clearRecording();
   toast("Gravação descartada.");
 });
 
@@ -362,14 +438,11 @@ $("#rec-send").addEventListener("click", async () => {
   const fd = new FormData();
   if (recBlob && recBlob.size) fd.append("audio", recBlob, "gravacao.webm");
   fd.append("transcript", $("#rec-text").value);
-  fd.append("duration_s", String(Math.round((Date.now() - recStart) / 1000)));
+  fd.append("duration_s", String(recSeconds));
   fd.append("confirmed", "true");
   try {
-    const r = await fetch("/api/recordings/", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRFToken": csrfToken() } });
-    const out = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(out.error || "Falha ao enviar. Tente de novo.");
-    recBlob = null;
-    recShow("idle");
+    await api("/api/recordings/", { method: "POST", body: fd });
+    clearRecording();
     toast("Gravação enviada ao CEO.");
     go("home");
   } catch (err) {
