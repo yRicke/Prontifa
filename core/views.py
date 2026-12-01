@@ -17,12 +17,11 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import ai, enrollment, operations
+from . import ai, enrollment, operations, ted
 from .models import (CatalogItem, KnowledgeDocument, Membership, Mission, MissionEvent, Recording, Report,
                      SecurityEvent, Training, VoiceLog)
 from .seed import DEMO_CEO_USERNAMES, DEMO_PASSWORD
-from .services import (catalog_data, create_draft, lookup_catalog, manager_intent, metrics, seller_intent,
-                       validate_questions)
+from .services import catalog_data, create_draft, manager_intent, metrics, validate_questions
 
 CEO = Membership.MANAGER
 EMPLOYEE = Membership.SELLER
@@ -241,6 +240,18 @@ def panel(request):
     return render(request, "panel.html", {"member": m, "live_transcription": bool(settings.GEMINI_API_KEY),
                                           "pairing_url": request.build_absolute_uri(watch_url(m.tenant.slug)),
                                           "fresh_watch_url": watch_url(m.tenant.slug, "watch_simulator", fresh=True)})
+
+
+@never_cache
+@ensure_csrf_cookie
+@require_GET
+def strategic_ted(request):
+    member = membership_of(request.user)
+    if not member:
+        return redirect("login")
+    if member.role != CEO:
+        return redirect("watch")
+    return render(request, "ted.html", {"member": member, "strategic": True})
 
 
 @never_cache
@@ -784,15 +795,14 @@ def recording_delete(request, recording_id):
 
 # --------------------------------------------------------------------------- API: conversa com o agente
 
-def my_missions_reply(request):
-    open_missions = list(missions_qs(request).filter(status__in=[Mission.SENT, Mission.ACCEPTED]).order_by("created_at"))
-    if not open_missions:
-        return "Você não tem tarefas em aberto.", {"missions": []}
-    parts = []
-    for m in open_missions[:5]:
-        due = f", até {timezone.localtime(m.due_at):%H:%M}" if m.due_at else ""
-        parts.append(f"{m.title} ({m.get_status_display().lower()}{due})")
-    return f"Você tem {len(open_missions)} tarefa(s): " + "; ".join(parts) + ".", {"missions": [str(m.id) for m in open_missions]}
+@require_POST
+@api({CEO, EMPLOYEE})
+def ted_voice(request):
+    transcript = text_field(body(request), "transcript", 1000)
+    result = ted.respond(request.member, transcript)
+    log = VoiceLog.objects.create(tenant=request.tenant, user=request.user, channel="voice", transcript=transcript,
+                                  intent=result["intent"], reply=result["reply"], mode=result["mode"])
+    return JsonResponse({"log_id": log.id, **result})
 
 
 @require_POST
@@ -817,25 +827,7 @@ def voice(request):
             due = f" até {timezone.localtime(datetime.fromisoformat(draft['due_at'])):%H:%M}" if draft["due_at"] else ""
             reply = f"Rascunho: {draft['title'] or '(tarefa a definir)'}, para {who}{due}. Revise e confirme para enviar."
     else:
-        intent = seller_intent(text)
-        if intent == "get_my_missions":
-            reply, payload = my_missions_reply(request)
-        elif intent == "get_my_tests":
-            pending = Training.objects.filter(tenant=request.tenant, assignee=request.user, completed_at__isnull=True)
-            n = pending.count()
-            reply = (f"Você tem {n} teste(s) para responder: " + "; ".join(t.title for t in pending[:5]) + ". Abra Teste no relógio."
-                     if n else "Você não tem testes pendentes.")
-        elif intent in ("accept", "complete"):
-            wanted = Mission.SENT if intent == "accept" else Mission.ACCEPTED
-            target = missions_qs(request).filter(status=wanted).order_by("created_at").first()
-            if target:
-                verb = "aceitar" if intent == "accept" else "concluir"
-                reply = f"Toque em {verb.capitalize()} para {verb} a tarefa: {target.title}."
-                payload = {"suggested_action": intent, "mission_id": str(target.id)}
-            else:
-                reply = "Não há tarefa nova para aceitar." if intent == "accept" else "Não há tarefa aceita para concluir."
-        else:
-            reply, payload, intent = lookup_catalog(text, request.tenant, CatalogItem.objects.filter(tenant=request.tenant))
+        reply, payload, intent = ted.operational_response(request.member, text)
     log = VoiceLog.objects.create(tenant=request.tenant, user=request.user, channel=channel, transcript=text, intent=intent,
                                   reply=reply, mode=mode)
     return JsonResponse({"log_id": log.id, "intent": intent, "reply": reply, "mode": mode, **payload})

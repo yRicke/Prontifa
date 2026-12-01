@@ -7,7 +7,7 @@ MVP da Fase 1 com dois perfis:
 - **CEO:** entra com usuário e senha no **painel** para cadastrar funcionários, criar tarefas, enviar treinamentos, lançar produtos, cadastrar PDFs e gerar relatórios. Também ouve as gravações, vê os motivos das recusas e pode abrir o relógio de um funcionário em modo de consulta.
 - **Funcionário:** vincula o **relógio** com o código cadastrado pelo CEO. São quatro funções:
   1. **Tarefas:** recebe o que o CEO criou e **aceita** ou **recusa**. Para recusar, precisa dizer o motivo. Depois de aceitar, conclui.
-  2. **Conversar:** fala ou digita com o agente de IA (produtos, tarefas, testes).
+  2. **Conversar:** fala com Ted sobre as próprias tarefas, testes e produtos do catálogo autorizado.
   3. **Teste:** responde ao questionário sobre a função e vê a nota e o gabarito.
   4. **Gravar:** grava áudio por ação explícita, revisa e envia ao CEO.
 
@@ -49,6 +49,15 @@ Use somente dados fictícios no nível gratuito. O Google pode usar os dados env
 
 Sem a chave, o painel continua aceitando tarefas com rascunho revisável e testes manuais. O reconhecimento de voz do navegador permanece disponível para ditado e gravação quando houver suporte. Relatórios e cadastro de PDFs funcionam sem IA.
 
+## Ted no relógio
+
+Ao abrir **Conversar**, Ted exibe o mascote e ativa o microfone assim que o navegador permite. Ted responde em voz em português e volta a ouvir ao terminar. O microfone pausa ao sair ou ocultar a aba, e também pode ser pausado pelo botão da conversa.
+
+- **Perfil operacional:** o funcionário conversa pelo relógio. Ted usa as tarefas e testes atribuídos a esse funcionário e o catálogo autorizado da empresa.
+- **Perfil estratégico:** o CEO abre **Conversar com Ted** no painel. Ted resume indicadores da própria empresa, como equipe ativa, andamento das tarefas e treinamentos.
+
+O protótipo usa reconhecimento e síntese de voz do navegador e respostas demonstrativas baseadas em regras. A escolha de fornecedor e modelos fica em aberto. O Prontifa recebe a transcrição final, que entra no registro de conversas, sem salvar arquivo de áudio do Ted. A disponibilidade da voz e o processamento da fala dependem do navegador. Se a reprodução exigir um toque, use **Ouvir resposta**.
+
 ## Demonstração
 
 Cadastre e vincule o funcionário antes de testar tarefas e treinamentos. Use o nome cadastrado nos exemplos abaixo.
@@ -57,7 +66,7 @@ Cadastre e vincule o funcionário antes de testar tarefas e treinamentos. Use o 
 2. **Funcionário (relógio):** o relógio vibra e mostra "1 tarefa nova". Abra **Tarefas** e escolha **Aceitar** ou **Recusar**. Para recusar, escolha ou fale o motivo.
 3. **CEO:** a tarefa vai para *Aceitas* ou *Recusadas*, e a recusa aparece com o motivo. Use **Trilha** para ver cada horário.
 4. **Treinamento:** selecione o funcionário e escreva o que ele precisa praticar. Também é possível citar o nome na orientação digitada ou ditar *"Bruna precisa melhorar a conferência das etiquetas de argamassa"*. O treinamento com orientações e perguntas aparece em **Teste** no relógio. A nota fica no painel.
-5. **Produtos:** o CEO lança um produto em *Produtos*. No relógio, em **Conversar**, pergunte "tem <produto>?": o agente responde com SKU, preço e fonte.
+5. **Produtos:** o CEO lança um produto em *Produtos*. No relógio, abra **Conversar** e pergunte a Ted "tem <produto>?" para ouvir o SKU, preço e fonte. No painel, o CEO pode abrir **Conversar com Ted** e perguntar "como está a empresa?" para ouvir o resumo.
 6. **Gravar:** no relógio, toque em **Gravar**, fale, pare, revise e envie. O CEO ouve em *Gravações*.
 7. **Ver relógio (CEO):** abra a visualização do funcionário pela lista de funcionários ou pelo nome acima das tarefas.
 8. **Base de conhecimento:** cadastre um PDF de até 10 MB e 150 páginas. Documentos digitalizados ficam disponíveis para download. A geração de treinamento usa PDFs com texto pesquisável.
@@ -69,7 +78,7 @@ Cadastre e vincule o funcionário antes de testar tarefas e treinamentos. Use o 
 - Só o CEO acessa o painel e cadastra funcionários, tarefas, testes e produtos. Só o funcionário aceita, recusa, conclui, responde e grava no relógio.
 - A recusa exige motivo. Repetir a mesma ação não duplica nada (idempotência), e cada mudança gera evento na trilha.
 - O gabarito do teste nunca vai para o relógio antes da resposta, e cada teste é respondido uma vez.
-- A gravação só acontece por ação explícita. O funcionário revisa antes de enviar ao CEO. Áudios e PDFs ficam em `media/` e têm acesso controlado pela API.
+- Em **Gravar**, o funcionário inicia a gravação e revisa antes de enviar ao CEO. Áudios e PDFs ficam em `media/` e têm acesso controlado pela API.
 - O agente não inventa preço, estoque nem aplicação: cita a fonte do produto e manda dúvidas técnicas para um humano.
 
 ## Arquitetura
@@ -81,6 +90,7 @@ Django 5.2 + SQLite + HTML/CSS/JS sem etapa de build.
 - `core/ai.py` e `core/operations.py`: integração com o Gemini, validação do destinatário, seleção de contexto para os treinamentos, relatórios e extração de texto dos PDFs.
 - `core/views.py`: páginas e API.
 - `templates/watch.html` + `static/watch.js` + `static/watch.css`: o relógio.
+- `core/ted.py` + `static/ted.js`: contexto por perfil, respostas demonstrativas e conversa por voz do Ted.
 - `templates/panel.html` + `static/panel.js`: o painel do CEO.
 - `static/live.js` e `static/pcm-worklet.js`: captura e transcrição de áudio em tempo real.
 

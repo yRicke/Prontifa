@@ -12,7 +12,7 @@ let screen = "home";
 /* ---------- navegação entre telas ---------- */
 function go(name) {
   if (screen === "record" && name !== "record") stopRecording();
-  if (screen === "chat" && name !== "chat") cancelChatVoice?.();
+  if (screen === "chat" && name !== "chat") tedChat?.close();
   if (screen === "reject" && name !== "reject") cancelReasonVoice?.();
   screen = name;
   $$(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
@@ -21,6 +21,7 @@ function go(name) {
   if (name === "tests") renderTests();
   if (name === "task") renderTask();
   if (name === "reject") { $("#reason").value = ""; syncRejectBtn(); }
+  if (name === "chat") tedChat?.open();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]");
@@ -84,7 +85,7 @@ function notifyNew(m) {
   c.classList.remove("buzz");
   void c.offsetWidth;
   c.classList.add("buzz");
-  if (!MIRROR) Speech.say(`Nova tarefa: ${m.title}.`);
+  if (!MIRROR && screen !== "chat") Speech.say(`Nova tarefa: ${m.title}.`);
 }
 
 const pendingTasks = () => data.missions.filter((m) => m.status === "sent");
@@ -157,10 +158,12 @@ async function taskAction(action, extra = {}) {
     lastSnapshot = "";
     const msg = { accept: "Tarefa aceita.", complete: "Tarefa concluída.", reject: "Recusa enviada ao CEO." }[action];
     toast(msg);
-    Speech.say(msg);
     if (navigator.vibrate) navigator.vibrate(60);
     renderHome();
-    go(action === "reject" ? "tasks" : "task");
+    if (screen !== "chat") {
+      Speech.say(msg);
+      go(action === "reject" ? "tasks" : "task");
+    }
   } catch (err) {
     toast(err.message, true);
   }
@@ -186,48 +189,11 @@ $('[data-screen="reject"]').appendChild(reasonHint);
 const cancelReasonVoice = MIRROR ? null : setupVoiceButton({ button: $("#reason-mic"), hint: reasonHint, idleHint: "", fallbackInput: $("#reason"),
   onFinal: (text) => { $("#reason").value = ($("#reason").value + " " + text).trim(); syncRejectBtn(); } });
 
-/* ---------- conversar com o agente ---------- */
-function addMsg(text, who) {
-  const el = document.createElement("div");
-  el.className = `msg ${who}`;
-  el.textContent = text;
-  $("#chat").appendChild(el);
-  el.scrollIntoView({ block: "end" });
-  return el;
-}
-
-async function ask(text, channel) {
-  if (MIRROR) return mirrorBlock();
-  addMsg(text, "me");
-  const wait = addMsg("…", "bot");
-  try {
-    const res = await api("/api/voice/", { method: "POST", body: { text, channel } });
-    wait.textContent = res.reply;
-    if (res.suggested_action && res.mission_id) {
-      const b = document.createElement("button");
-      b.className = "w-btn";
-      b.textContent = res.suggested_action === "accept" ? "Abrir tarefa" : "Abrir tarefa";
-      b.addEventListener("click", () => { currentTask = res.mission_id; go("task"); });
-      wait.appendChild(b);
-    }
-    wait.appendChild(feedbackControls(res.log_id));
-    Speech.say(res.reply);
-  } catch (err) {
-    wait.textContent = err.message;
-  }
-  wait.scrollIntoView({ block: "end" });
-}
-
-$("#chat-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const text = $("#chat-input").value.trim();
-  if (!text) return;
-  $("#chat-input").value = "";
-  ask(text, "text");
+/* ---------- conversar com Ted ---------- */
+$("#ted-task")?.addEventListener("click", (event) => {
+  currentTask = event.currentTarget.dataset.missionId;
+  go("task");
 });
-const cancelChatVoice = MIRROR ? null : setupVoiceButton({ button: $("#chat-mic"), hint: $("#chat-hint"),
-  idleHint: liveEnabled ? "Toque no microfone para falar e toque novamente para enviar" : "Segure o microfone para falar", fallbackInput: $("#chat-input"),
-  onFinal: (text) => ask(text, "voice") });
 
 /* ---------- teste (questionário) ---------- */
 let quiz = null;
@@ -277,13 +243,13 @@ $("#quiz-body").addEventListener("click", async (e) => {
             ? `✓ ${esc(r.options[r.correct])}`
             : `✗ Você: ${esc(r.options[r.chosen])} · Certa: ${esc(r.options[r.correct])}`}</span></div>`).join("")}</div>
         <button class="w-btn" data-go="home">Voltar ao início</button>`;
-      Speech.say(`Você acertou ${res.right} de ${res.total}.`);
+      if (screen === "quiz") Speech.say(`Você acertou ${res.right} de ${res.total}.`);
       quiz = null;
       lastSnapshot = "";
       refresh().catch(() => {});
     } catch (err) {
       toast(err.message, true);
-      go("tests");
+      if (screen === "quiz") go("tests");
     }
   }
 });
@@ -445,7 +411,7 @@ $("#rec-send").addEventListener("click", async () => {
     await api("/api/recordings/", { method: "POST", body: fd });
     clearRecording();
     toast("Gravação enviada ao CEO.");
-    go("home");
+    if (screen !== "chat") go("home");
   } catch (err) {
     toast(err.message, true);
   } finally {

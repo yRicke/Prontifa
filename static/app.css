@@ -199,6 +199,8 @@ table.data td { padding: 11px 10px; border-bottom: 1px solid var(--soft); vertic
 .watch-cta b { display: block; font-size: 14px; }
 .watch-cta small { display: block; font-size: 11.5px; opacity: .75; }
 .watch-cta:hover { background: #2cf0cd; }
+.ted-cta, .ted-cta:hover { background: var(--surface); color: var(--action); }
+.ted-cta:hover { box-shadow: inset 0 0 0 1px var(--action); }
 .team a { background: var(--white); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: inherit; text-decoration: none; }
 .team a:hover { border-color: var(--action-ink); }
 .team a b { color: var(--action-ink); }

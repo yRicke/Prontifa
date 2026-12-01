@@ -8,10 +8,11 @@ function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-async function api(path, { method = "GET", body } = {}) {
+async function api(path, { method = "GET", body, signal } = {}) {
   const isForm = body instanceof FormData;
   const response = await fetch((window.PRONTIFA?.apiPrefix || "") + path, {
     method,
+    signal,
     credentials: "same-origin",
     headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrfToken() },
     body: isForm || body === undefined ? body : JSON.stringify(body),

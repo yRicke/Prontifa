@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Ted estratégico{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'watch.css' %}">{% endblock %}
+{% block body_class %}watch-page{% endblock %}
+{% block body %}
+<div class="test-banner" role="note">AMBIENTE DE TESTE · dados fictícios</div>
+<header class="w-top">
+  {% include "_logo.html" with tag="CEO · Fase 01" %}
+  <span class="w-who">{{ member.tenant.name }}</span>
+</header>
+<main class="w-stage">
+  <div class="strap top" aria-hidden="true"></div>
+  <div class="watch-case">
+    <span class="crown" aria-hidden="true"></span>
+    <div class="face">
+      <section class="screen active" aria-label="Conversar com Ted">
+        <header class="s-head"><a class="back ted-back" href="{% url 'panel' %}" aria-label="Voltar ao painel">‹</a><h1>Ted</h1></header>
+        {% include "_ted_chat.html" %}
+      </section>
+    </div>
+  </div>
+  <div class="strap bottom" aria-hidden="true"></div>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'common.js' %}"></script>
+<script src="{% static 'ted.js' %}"></script>
+{% endblock %}

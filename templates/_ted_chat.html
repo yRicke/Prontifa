@@ -1,0 +1,16 @@
+{% load static %}
+<div class="ted-chat" id="ted-chat"{% if strategic %} data-autostart{% endif %}>
+  <p class="ted-profile">Perfil {% if strategic %}estratégico{% else %}operacional{% endif %}</p>
+  <div class="ted-portrait">
+    <img src="{% static 'ted.png' %}" alt="Ted, mascote com capacete e macacão vermelho" width="1254" height="1254">
+  </div>
+  <p class="ted-status" role="status"><span id="ted-status">Microfone em pausa</span></p>
+  <button class="w-btn ted-toggle" type="button" id="ted-toggle">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    <span id="ted-toggle-label">Ativar microfone</span>
+  </button>
+  {% if not strategic %}
+    <button class="w-btn ghost hidden" type="button" id="ted-task">Abrir tarefa</button>
+  {% endif %}
+  <div id="ted-feedback" class="ted-feedback"></div>
+</div>
