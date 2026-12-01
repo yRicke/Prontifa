@@ -19,6 +19,9 @@
       <p class="sub" style="color:var(--muted-ink);margin-top:6px">Use uma conta de teste. O acesso é validado por empresa e perfil.</p>
     </div>
     {% if error %}<div class="warn-box" role="alert">{{ error }}</div>{% endif %}
+    {% if demo_setup_required %}
+    <p class="warn-box">Para criar as contas de demonstração neste ambiente, execute <code>python manage.py seed_demo</code>.</p>
+    {% endif %}
     <form method="post" id="login-form">
       {% csrf_token %}
       <div class="field"><label for="username">Usuário</label><input class="input" id="username" name="username" autocomplete="username" required></div>

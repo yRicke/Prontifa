@@ -159,18 +159,22 @@ def login_view(request):
             login(request, user)
             return redirect("home")
         error = "Usuário ou senha inválidos."
-    return render(request, "login.html", {"error": error, "demo": demo_accounts(),
-                                          "demo_password": DEMO_PASSWORD if settings.DEBUG else ""})
+    return login_page(request, error)
+
+
+def login_page(request, error, status=200):
+    demo = demo_accounts()
+    return render(request, "login.html", {
+        "error": error, "demo": demo, "demo_password": DEMO_PASSWORD if demo else "",
+        "demo_setup_required": settings.DEBUG and not demo,
+    }, status=status)
 
 
 def csrf_failure(request, reason=""):
     """Falha de CSRF (normalmente token velho após login em outra aba): resposta amigável, sem executar a ação."""
     if request.path.startswith("/api/"):
         return JsonResponse({"error": "Sua sessão mudou (login em outra aba). Recarregue a página."}, status=403)
-    return render(request, "login.html", {
-        "error": "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.",
-        "demo": demo_accounts(), "demo_password": DEMO_PASSWORD if settings.DEBUG else "",
-    }, status=403)
+    return login_page(request, "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.", status=403)
 
 
 def demo_accounts():

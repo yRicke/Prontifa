@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import Mission, MissionEvent, SecurityEvent, VoiceLog
+from .models import Membership, Mission, MissionEvent, SecurityEvent, VoiceLog
 from .seed import DEMO_PASSWORD, seed
 from .services import parse_draft
 
@@ -74,6 +74,21 @@ class AccessTests(Base):
         self.assertContains(Client().get("/entrar/"), "Prontidão para o")
         response = Client().post("/entrar/", {"username": "ceo.tijolao", "password": "errada"})
         self.assertContains(response, "inválidos")
+
+    @override_settings(DEBUG=True)
+    def test_login_explains_missing_demo_accounts(self):
+        Membership.objects.all().delete()
+        self.assertContains(Client().get("/entrar/"), "manage.py seed_demo")
+
+    def test_demo_login_form_routes_each_profile(self):
+        for username, expected in [("ceo.tijolao", "/painel/"), ("vendedor.teste", "/relogio/")]:
+            client = Client(enforce_csrf_checks=True)
+            client.get("/entrar/")
+            response = client.post("/entrar/", {
+                "username": username, "password": DEMO_PASSWORD,
+                "csrfmiddlewaretoken": client.cookies["csrftoken"].value,
+            }, follow=True)
+            self.assertRedirects(response, expected)
 
     def test_seller_cannot_create_or_verify(self):
         vendedor = self.client_for("vendedor.teste")
