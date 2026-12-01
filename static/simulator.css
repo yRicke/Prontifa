@@ -1,0 +1,54 @@
+.generic-simulator .w-top-actions { min-width: 0; }
+.generic-simulator .w-who { overflow-wrap: anywhere; }
+
+.simulator-stage {
+  width: min(100%, 70rem);
+  margin-inline: auto;
+  padding: clamp(12px, 4vw, 48px) clamp(10px, 3vw, 24px) 32px;
+}
+.simulator-shell {
+  background: #0b1c24;
+  border: 1px solid #264550;
+  border-radius: clamp(14px, 3vw, 28px);
+}
+.simulator-content {
+  padding: clamp(12px, 4vw, 40px);
+  overflow-wrap: anywhere;
+}
+.simulator-content .screen.active { gap: clamp(12px, 2vw, 22px); }
+.simulator-content .screen:not([data-screen="home"]) {
+  max-width: 48rem;
+  margin-inline: auto;
+}
+.simulator-content .home-time { padding-block: clamp(6px, 2vw, 24px); }
+.simulator-content .home-time span { font-size: clamp(48px, 8vw, 80px); }
+.simulator-content .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: clamp(8px, 2vw, 16px);
+}
+.simulator-content .tile {
+  background: #132b35;
+  border: 1px solid #24414c;
+  border-radius: clamp(14px, 2vw, 22px);
+  padding: clamp(13px, 2.5vw, 26px) 8px;
+}
+.simulator-content .tile:hover { border-color: #38717b; }
+.simulator-content .s-head {
+  position: static;
+  background: transparent;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #264550;
+}
+.simulator-content .s-head h2 { font-size: clamp(18px, 3vw, 24px); }
+.simulator-content .item, .simulator-content .opt { background: #132b35; }
+.simulator-content .ted-portrait {
+  width: min(100%, clamp(170px, 30vw, 250px));
+  height: auto;
+  aspect-ratio: 1;
+}
+.simulator-content .ted-portrait img { width: 100%; height: auto; }
+.simulator-content .rec audio { max-width: 30rem; min-width: 0; }
+.simulator-content .rec .row { flex-wrap: wrap; }
+
+.simulator-stage .pairing-shell { width: min(100%, 32rem); margin-inline: auto; }
+.pairing-content .pairing-flow { max-width: 23rem; margin-inline: auto; }

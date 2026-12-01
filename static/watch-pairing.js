@@ -41,7 +41,7 @@ if (automaticPairing) {
         document.getElementById("pairing-suggestion").classList.add("hidden");
         document.getElementById("pairing-instructions").classList.add("hidden");
         modeForm.hidden = true;
-        status.textContent = "O código mudou. Reabra o relógio pelo link do CEO.";
+        status.textContent = "O código mudou. Abra novamente o link do CEO.";
         return;
       }
       if (status.textContent !== waitMessage) status.textContent = waitMessage;

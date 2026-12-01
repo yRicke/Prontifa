@@ -155,30 +155,68 @@ class EmployeePairingTests(Base):
         browser.force_login(self.User.objects.get(username="ceo.tijolao"))
         panel = browser.get("/painel/")
         ceo_token = browser.cookies["csrftoken"].value
-        self.assertContains(panel, "/relogio/simulador/?novo=1&amp;empresa=tijolao")
-        entry = "/relogio/simulador/?novo=1&empresa=tijolao"
+        smartwatch = "/relogio/simulador_smartwatch/"
+        self.assertContains(panel, f"{smartwatch}?novo=1&amp;empresa=tijolao")
+        self.assertRedirects(browser.get("/relogio/simulador/?novo=1&empresa=tijolao"),
+                             f"{smartwatch}?novo=1&empresa=tijolao", fetch_redirect_response=False)
+        entry = f"{smartwatch}?novo=1&empresa=tijolao"
         initial = browser.get(entry, follow=True)
         self.assertContains(initial, "Código existente")
         self.assertNotContains(initial, 'id="pairing-code"')
-        self.assertEqual(browser.get("/relogio/simulador/api/state/").status_code, 401)
+        self.assertEqual(browser.get(f"{smartwatch}api/state/").status_code, 401)
         suggested = initial.context["suggested_code"]
         self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
         employee = self.register(self.ceo, "Ana").json()["employee"]
         sim_token = browser.cookies["watch_csrftoken"].value
-        response = browser.post("/relogio/simulador/", {"action": "existing", "code": "ABC1234", "attempt": initial.context["attempt"],
-                                                        "csrfmiddlewaretoken": sim_token})
-        self.assertRedirects(response, "/relogio/simulador/")
-        self.assertEqual(browser.get("/relogio/simulador/api/state/").json()["me"]["name"], "Ana")
+        response = browser.post(smartwatch, {"action": "existing", "code": "ABC1234", "attempt": initial.context["attempt"],
+                                             "csrfmiddlewaretoken": sim_token})
+        self.assertRedirects(response, smartwatch)
+        self.assertEqual(browser.get(f"{smartwatch}api/state/").json()["me"]["name"], "Ana")
         self.assertEqual(browser.get("/api/state/").json()["me"]["role"], Membership.MANAGER)
         self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
         mission = browser.post("/api/missions/", {
             "idempotency_key": "test-sim-watch", "title": "Conferir prateleira", "assignee_id": employee["id"],
         }, content_type="application/json", HTTP_X_CSRFTOKEN=ceo_token).json()["mission"]
-        action = f"/relogio/simulador/api/missions/{mission['id']}/accept/"
+        action = f"{smartwatch}api/missions/{mission['id']}/accept/"
         self.assertEqual(browser.post(action, {}, content_type="application/json", HTTP_X_CSRFTOKEN=ceo_token).status_code, 403)
         sim_token = browser.cookies["watch_csrftoken"].value
         self.assertEqual(browser.post(action, {}, content_type="application/json", HTTP_X_CSRFTOKEN=sim_token).status_code, 200)
         next_watch = browser.get(entry, follow=True)
         self.assertNotEqual(next_watch.context["suggested_code"], suggested)
-        self.assertEqual(browser.get("/relogio/simulador/api/state/").status_code, 401)
+        self.assertEqual(browser.get(f"{smartwatch}api/state/").status_code, 401)
+        self.assertEqual(browser.get("/painel/").status_code, 200)
+
+    def test_generic_simulator_pairs_and_signs_out_independently_of_smartwatch(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.User.objects.get(username="ceo.tijolao"))
+        self.register(self.ceo, "Ana")
+        smartwatch = "/relogio/simulador_smartwatch/"
+        generic = "/relogio/simulador_generico/"
+        existing_code = "?modo=existente&empresa=tijolao"
+        self.assertContains(browser.get("/painel/"), f"{generic}?novo=1&amp;empresa=tijolao")
+        watch_pairing = browser.get(smartwatch + existing_code)
+        page = browser.get(generic + existing_code)
+        self.assertNotContains(page, 'class="strap')
+        self.assertNotContains(page, 'class="crown')
+        self.assertContains(page, 'class="simulator-content pairing-content"')
+        self.assertContains(page, f'action="{generic}"')
+
+        def pair(path, pairing, cookie):
+            return browser.post(path, {"action": "existing", "code": "ABC1234",
+                                       "attempt": pairing.context["attempt"],
+                                       "csrfmiddlewaretoken": browser.cookies[cookie].value})
+
+        self.assertRedirects(pair(smartwatch, watch_pairing, "watch_csrftoken"), smartwatch)
+        self.assertEqual(browser.get(generic + "api/state/").status_code, 401)
+        self.assertRedirects(pair(generic, page, "generic_watch_csrftoken"), generic)
+        app = browser.get(generic)
+        self.assertNotContains(app, 'class="watch-case')
+        for screen in ("tasks", "chat", "tests", "record"):
+            self.assertContains(app, f'data-screen="{screen}"')
+        self.assertEqual(browser.get(generic + "api/state/").json()["me"]["name"], "Ana")
+
+        signed_out = browser.post(generic + "sair/", {"csrfmiddlewaretoken": browser.cookies["generic_watch_csrftoken"].value})
+        self.assertRedirects(signed_out, generic + "?empresa=tijolao")
+        self.assertEqual(browser.get(generic + "api/state/").status_code, 401)
+        self.assertEqual(browser.get(smartwatch + "api/state/").json()["me"]["name"], "Ana")
         self.assertEqual(browser.get("/painel/").status_code, 200)

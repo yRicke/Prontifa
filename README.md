@@ -35,11 +35,13 @@ Para atualizar o banco existente, execute `python manage.py migrate`. A atualiza
 
 ## Vincular um relógio
 
-1. No painel do CEO, clique em **Abrir relógio** para começar uma vinculação do zero em outra aba. Para abrir em outro dispositivo, copie o link da empresa na seção **Funcionários**.
-2. Na primeira abertura, o relógio exibe um código como `ABC1234`. No painel, cadastre o nome do funcionário e esse código. O relógio abre automaticamente quando o cadastro for salvo.
+1. No painel do CEO, escolha **Simulador smartwatch** ou **Simulador genérico** para começar uma vinculação em outra aba. Para abrir em outro dispositivo, copie o link da empresa na seção **Funcionários**.
+2. Na primeira abertura, a tela de vinculação exibe um código como `ABC1234`. No painel, cadastre o nome do funcionário e esse código. A tela inicial abre automaticamente quando o cadastro for salvo.
 3. Se o funcionário já tem um código, escolha **Código existente**, digite-o e toque em **Salvar**. **Gerar novo código** volta à tela inicial com outro código.
 
 O código é salvo em maiúsculas e identifica um único funcionário dentro da empresa. O link enviado pelo CEO identifica a empresa. Se o mesmo código existir em mais de uma empresa, use esse link. Guarde o código como credencial de acesso ao relógio.
+
+O **Simulador smartwatch** está em `/relogio/simulador_smartwatch/` e usa a moldura do relógio. O **Simulador genérico** está em `/relogio/simulador_generico/` e adapta a interface à largura da tela. Os dois oferecem as mesmas funções de funcionário e mantêm sessões próprias. Links antigos para `/relogio/simulador/` encaminham para o smartwatch.
 
 ## IA e voz ao vivo
 

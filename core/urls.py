@@ -2,7 +2,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from . import views
-from .watch_session import SIMULATOR_PATH
+from .watch_session import SIMULATOR_PATHS
 
 watch_api = [
     path("state/", views.state),
@@ -16,7 +16,15 @@ watch_api = [
     path("voice/<int:log_id>/feedback/", views.voice_feedback),
 ]
 
-simulator = SIMULATOR_PATH.lstrip("/")
+def simulator_urls(name, mount):
+    prefix = mount.lstrip("/")
+    return [
+        path(prefix, views.watch, name=name),
+        path(prefix + "vinculacao/", views.watch_pairing_status, name=f"{name}_pairing_status"),
+        path(prefix + "sair/", views.logout_view, name=f"{name}_logout"),
+        path(prefix + "api/", include(watch_api)),
+    ]
+
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -27,10 +35,9 @@ urlpatterns = [
     path("relogio/", views.watch, name="watch"),
     path("relogio/ted/", views.strategic_ted, name="strategic_ted"),
     path("relogio/vinculacao/", views.watch_pairing_status, name="watch_pairing_status"),
-    path(simulator, views.watch, name="watch_simulator"),
-    path(simulator + "vinculacao/", views.watch_pairing_status, name="watch_simulator_pairing_status"),
-    path(simulator + "sair/", views.logout_view, name="watch_simulator_logout"),
-    path(simulator + "api/", include(watch_api)),
+    path("relogio/simulador/", RedirectView.as_view(pattern_name="simulador_smartwatch", query_string=True)),
+    *simulator_urls("simulador_smartwatch", SIMULATOR_PATHS["simulador_smartwatch"]),
+    *simulator_urls("simulador_generico", SIMULATOR_PATHS["simulador_generico"]),
     path("app/", RedirectView.as_view(url="/relogio/")),
     path("watch/", RedirectView.as_view(url="/relogio/")),
     path("api/", include(watch_api)),

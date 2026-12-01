@@ -1,23 +1,38 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Vincular relógio{% endblock %}
-{% block manifest %}<link rel="manifest" href="{% static 'watch-manifest.json' %}">{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'watch.css' %}">{% endblock %}
-{% block body_class %}watch-page{% endblock %}
+{% block title %}{% if simulator == "simulador_generico" %}Vincular simulador genérico{% elif simulator %}Vincular simulador smartwatch{% else %}Vincular relógio{% endif %}{% endblock %}
+{% block manifest %}{% if simulator != "simulador_generico" %}<link rel="manifest" href="{% static 'watch-manifest.json' %}">{% endif %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'watch.css' %}">
+{% if simulator == "simulador_generico" %}<link rel="stylesheet" href="{% static 'simulator.css' %}">{% endif %}
+{% endblock %}
+{% block body_class %}watch-page{% if simulator == "simulador_generico" %} generic-simulator{% endif %}{% endblock %}
 {% block body %}
 <header class="w-top">
-  {% include "_logo.html" with tag="Relógio" %}
+  {% if simulator == "simulador_generico" %}
+    {% include "_logo.html" with tag="Simulador genérico" %}
+  {% elif simulator %}
+    {% include "_logo.html" with tag="Simulador smartwatch" %}
+  {% else %}
+    {% include "_logo.html" with tag="Relógio" %}
+  {% endif %}
   <a class="w-link" href="{% url 'login' %}">Entrada do CEO</a>
 </header>
+{% if simulator == "simulador_generico" %}
+<main class="simulator-stage">
+  <div class="simulator-shell pairing-shell">
+    <section class="simulator-content pairing-content" aria-labelledby="pairing-title">
+{% else %}
 <main class="w-stage pairing-stage">
   <div class="strap top" aria-hidden="true"></div>
   <div class="watch-case pairing-case">
     <span class="crown" aria-hidden="true"></span>
     <section class="face pairing-face" aria-labelledby="pairing-title">
+{% endif %}
       {% if stale %}
       <div class="pairing-flow">
         <h1 id="pairing-title">Código atualizado</h1>
-        <p class="hint">Reabra o relógio pelo link do CEO.</p>
+        <p class="hint">Abra novamente o link do CEO.</p>
       </div>
       {% elif existing %}
       <form class="pairing-flow" method="post" action="{{ watch_action }}">
@@ -33,10 +48,10 @@
       </form>
       {% else %}
       <div class="pairing-flow">
-        <h1 id="pairing-title">Vincular relógio</h1>
+        <h1 id="pairing-title">{% if simulator == "simulador_generico" %}Vincular simulador{% else %}Vincular relógio{% endif %}</h1>
         <div class="pairing-suggestion" id="pairing-suggestion">
-          <p class="fine">Código deste relógio</p>
-          <output id="watch-suggested-code" aria-label="Código deste relógio">{{ suggested_code }}</output>
+          <p class="fine" id="pairing-code-label">{% if simulator == "simulador_generico" %}Código do simulador{% else %}Código deste relógio{% endif %}</p>
+          <output id="watch-suggested-code" aria-labelledby="pairing-code-label">{{ suggested_code }}</output>
         </div>
         <p class="hint" id="pairing-instructions">Cadastre este código no painel do CEO.</p>
         <p class="conn pairing-status" role="status"><i aria-hidden="true"></i><span id="pairing-status">Aguardando cadastro…</span></p>
@@ -54,7 +69,7 @@
       {% endif %}
     </section>
   </div>
-  <div class="strap bottom" aria-hidden="true"></div>
+  {% if simulator != "simulador_generico" %}<div class="strap bottom" aria-hidden="true"></div>{% endif %}
 </main>
 {% endblock %}
 {% block scripts %}

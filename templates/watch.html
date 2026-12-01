@@ -1,13 +1,22 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Relógio{% endblock %}
-{% block manifest %}{% if mirror %}{{ block.super }}{% else %}<link rel="manifest" href="{% static 'watch-manifest.json' %}">{% endif %}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'watch.css' %}">{% endblock %}
-{% block body_class %}watch-page{% if mirror %} mirror{% endif %}{% endblock %}
+{% block title %}{% if simulator == "simulador_generico" %}Simulador genérico{% elif simulator %}Simulador smartwatch{% else %}Relógio{% endif %}{% endblock %}
+{% block manifest %}{% if mirror %}{{ block.super }}{% elif simulator != "simulador_generico" %}<link rel="manifest" href="{% static 'watch-manifest.json' %}">{% endif %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'watch.css' %}">
+{% if simulator == "simulador_generico" %}<link rel="stylesheet" href="{% static 'simulator.css' %}">{% endif %}
+{% endblock %}
+{% block body_class %}watch-page{% if mirror %} mirror{% endif %}{% if simulator == "simulador_generico" %} generic-simulator{% endif %}{% endblock %}
 {% block body %}
 <div class="test-banner" role="note">AMBIENTE DE TESTE · dados fictícios{% if mirror %} · visualização do CEO (somente leitura){% endif %}</div>
 <header class="w-top">
-  {% include "_logo.html" with tag="Relógio · Fase 01" %}
+  {% if simulator == "simulador_generico" %}
+    {% include "_logo.html" with tag="Simulador genérico" %}
+  {% elif simulator %}
+    {% include "_logo.html" with tag="Simulador smartwatch" %}
+  {% else %}
+    {% include "_logo.html" with tag="Relógio · Fase 01" %}
+  {% endif %}
   <div class="w-top-actions">
     {% if mirror %}
       <label class="sr-only" for="mirror-select">Funcionário</label>
@@ -23,11 +32,17 @@
   </div>
 </header>
 
+{% if simulator == "simulador_generico" %}
+<main class="simulator-stage">
+  <div class="simulator-shell" id="case">
+    <div class="simulator-content" id="face">
+{% else %}
 <main class="w-stage">
   <div class="strap top" aria-hidden="true"></div>
   <div class="watch-case" id="case">
     <span class="crown" aria-hidden="true"></span>
     <div class="face" id="face">
+{% endif %}
 
       <!-- INÍCIO -->
       <section class="screen active" data-screen="home" aria-label="Início">
@@ -122,8 +137,10 @@
 
     </div>
   </div>
+  {% if simulator != "simulador_generico" %}
   <div class="strap bottom" aria-hidden="true"></div>
   <p class="w-caption">{% if mirror %}Você está vendo o relógio deste funcionário em tempo real. As respostas são dadas pelo próprio funcionário, no relógio dele.{% else %}Simulador do relógio Prontifa. Tarefas, agente, teste e gravação no seu pulso.{% endif %}</p>
+  {% endif %}
 </main>
 {% endblock %}
 {% block scripts %}

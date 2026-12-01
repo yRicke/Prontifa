@@ -22,6 +22,7 @@ from .models import (CatalogItem, KnowledgeDocument, Membership, Mission, Missio
                      SecurityEvent, Training, VoiceLog)
 from .seed import DEMO_CEO_USERNAMES, DEMO_PASSWORD
 from .services import catalog_data, create_draft, manager_intent, metrics, validate_questions
+from .watch_session import SIMULATOR_PATHS
 
 CEO = Membership.MANAGER
 EMPLOYEE = Membership.SELLER
@@ -54,7 +55,7 @@ def api(roles=None):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             m = membership_of(request.user)
-            if not m or (request.is_watch_simulator and m.role != EMPLOYEE):
+            if not m or (request.simulator_route and m.role != EMPLOYEE):
                 return JsonResponse({"error": "Faça login."}, status=401)
             if roles and m.role not in roles:
                 deny(request, "role_denied", f"{view.__name__} por {m.role}")
@@ -184,9 +185,10 @@ def login_page(request, error, status=200):
 
 def csrf_failure(request, reason=""):
     """Falha de CSRF (normalmente token velho após login em outra aba): resposta amigável, sem executar a ação."""
-    if request.path_info.startswith("/api/") or request.path.startswith(reverse("watch_simulator") + "api/"):
+    simulator_api = SIMULATOR_PATHS.get(request.simulator_route, "/") + "api/"
+    if request.path_info.startswith(("/api/", simulator_api)):
         return JsonResponse({"error": "Sua sessão mudou (login em outra aba). Recarregue a página."}, status=403)
-    if request.path in (reverse("watch"), reverse("watch_simulator")):
+    if request.path == reverse(watch_route(request)):
         return watch_pairing_stale(request, status=403)
     return login_page(request, "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.", status=403)
 
@@ -208,7 +210,7 @@ def watch_url(company, route="watch", fresh=False):
 
 
 def watch_route(request):
-    return "watch_simulator" if request.is_watch_simulator else "watch"
+    return request.simulator_route or "watch"
 
 
 @require_POST
@@ -217,8 +219,8 @@ def logout_view(request):
     logout(request)
     if member and member.role == EMPLOYEE:
         return redirect(watch_url(member.tenant.slug, watch_route(request)))
-    if request.is_watch_simulator:
-        return redirect("watch_simulator")
+    if request.simulator_route:
+        return redirect(request.simulator_route)
     return redirect("login")
 
 
@@ -237,9 +239,12 @@ def panel(request):
         return redirect("login")
     if m.role != CEO:
         return redirect("watch")
-    return render(request, "panel.html", {"member": m, "live_transcription": bool(settings.GEMINI_API_KEY),
-                                          "pairing_url": request.build_absolute_uri(watch_url(m.tenant.slug)),
-                                          "fresh_watch_url": watch_url(m.tenant.slug, "watch_simulator", fresh=True)})
+    return render(request, "panel.html", {
+        "member": m, "live_transcription": bool(settings.GEMINI_API_KEY),
+        "pairing_url": request.build_absolute_uri(watch_url(m.tenant.slug)),
+        "smartwatch_url": watch_url(m.tenant.slug, "simulador_smartwatch", fresh=True),
+        "generic_simulator_url": watch_url(m.tenant.slug, "simulador_generico", fresh=True),
+    })
 
 
 @never_cache
@@ -260,7 +265,7 @@ def strategic_ted(request):
 def watch(request):
     """O funcionário só tem o relógio. O CEO abre o mesmo relógio, em modo espelho, para qualquer funcionário."""
     route = watch_route(request)
-    if request.is_watch_simulator and request.method == "GET" and request.GET.get("novo") == "1":
+    if request.simulator_route and request.method == "GET" and request.GET.get("novo") == "1":
         request.session.flush()
         return redirect(watch_url(request.GET.get("empresa", "")[:50], route))
 
@@ -271,7 +276,7 @@ def watch(request):
         return watch_pairing_stale(request)
 
     m = membership_of(request.user)
-    if not m or (request.is_watch_simulator and m.role != EMPLOYEE):
+    if not m or (request.simulator_route and m.role != EMPLOYEE):
         if request.method == "POST":
             return pair_watch(request, current)
         company = request.GET["empresa"].strip()[:50] if "empresa" in request.GET else None
@@ -283,8 +288,9 @@ def watch(request):
         return render(request, "watch.html", {
             "member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY),
             "pairing_url": watch_url(m.tenant.slug, route),
-            "watch_logout": reverse("watch_simulator_logout" if request.is_watch_simulator else "logout"),
-            "api_prefix": reverse(route).rstrip("/") if request.is_watch_simulator else "",
+            "watch_logout": reverse(f"{route}_logout" if request.simulator_route else "logout"),
+            "api_prefix": reverse(route).rstrip("/") if request.simulator_route else "",
+            "simulator": request.simulator_route,
         })
     employees = employees_of(m.tenant)
     try:
@@ -296,10 +302,11 @@ def watch(request):
 
 @never_cache
 def watch_pairing_page(request, attempt, error=None, *, existing=False, status=200):
-    status_route = "watch_simulator_pairing_status" if request.is_watch_simulator else "watch_pairing_status"
-    check_url = f"{reverse(status_route)}?{urlencode({'attempt': attempt['id']})}"
+    route = watch_route(request)
+    check_url = f"{reverse(f'{route}_pairing_status')}?{urlencode({'attempt': attempt['id']})}"
     return render(request, "watch_pairing.html", {
-        "error": error, "existing": existing, "watch_action": reverse(watch_route(request)),
+        "error": error, "existing": existing, "watch_action": reverse(route),
+        "simulator": request.simulator_route,
         "check_url": check_url, "attempt": attempt["id"],
         "suggested_code": None if existing else attempt["code"],
     }, status=status)
@@ -307,7 +314,7 @@ def watch_pairing_page(request, attempt, error=None, *, existing=False, status=2
 
 @never_cache
 def watch_pairing_stale(request, status=409):
-    return render(request, "watch_pairing.html", {"stale": True}, status=status)
+    return render(request, "watch_pairing.html", {"stale": True, "simulator": request.simulator_route}, status=status)
 
 
 @never_cache
@@ -340,7 +347,7 @@ def pair_watch(request, attempt):
         except ValueError as exc:
             return watch_pairing_page(request, attempt, str(exc), existing=True, status=400)
     else:
-        return watch_pairing_page(request, attempt, "Escolha como vincular o relógio.", status=400)
+        return watch_pairing_page(request, attempt, "Escolha um código para vincular.", status=400)
 
     member = enrollment.pairing_member(attempt["company"], code)
     if not member:

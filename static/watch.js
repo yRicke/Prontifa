@@ -17,6 +17,7 @@ function go(name) {
   screen = name;
   $$(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
   $("#face").scrollTop = 0;
+  if (document.body.classList.contains("generic-simulator")) window.scrollTo(0, 0);
   if (name === "tasks") renderTasks();
   if (name === "tests") renderTests();
   if (name === "task") renderTask();
