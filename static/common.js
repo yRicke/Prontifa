@@ -8,14 +8,9 @@ function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function csrfToken() {
-  const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : "";
-}
-
 async function api(path, { method = "GET", body } = {}) {
   const isForm = body instanceof FormData;
-  const response = await fetch(path, {
+  const response = await fetch((window.PRONTIFA?.apiPrefix || "") + path, {
     method,
     credentials: "same-origin",
     headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrfToken() },

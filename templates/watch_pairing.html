@@ -12,7 +12,7 @@
 <main class="w-stage">
   <section class="watch-pairing" aria-labelledby="pairing-title">
     <h1 id="pairing-title">Vincular relógio</h1>
-    <form method="post" action="{% url 'watch' %}">
+    <form method="post" action="{{ watch_action }}">
       {% csrf_token %}
       <div class="field">
         <label for="pairing-company">Código da empresa</label>

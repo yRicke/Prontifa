@@ -7,9 +7,9 @@
   <aside class="side">
     {% include "_logo.html" with tag="CEO · Fase 01" %}
     <div class="tenant"><b>{{ member.tenant.name }}</b><small>{{ member.tenant.get_segment_display }}{% if member.tenant.city %} · {{ member.tenant.city }}{% endif %}</small></div>
-    <a class="watch-cta" href="{% url 'watch' %}">
+    <a class="watch-cta" href="{{ fresh_watch_url }}" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6l1-4h4l1 4M9 18l1 4h4l1-4M12 10v2l1.5 1.5"/></svg>
-      <span><b>Abrir relógio</b><small>ver o relógio de um funcionário</small></span>
+      <span><b>Abrir relógio</b><small>iniciar uma nova vinculação</small></span>
     </a>
     <nav aria-label="Seções">
       <button class="active" data-view="missions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l5 5L20 6"/></svg>Tarefas</button>

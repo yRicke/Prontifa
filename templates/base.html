@@ -13,15 +13,21 @@
   <link rel="stylesheet" href="{% static 'app.css' %}">
   {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-csrf-cookie="{{ request.prontifa_csrf_cookie|default:'csrftoken' }}">
 {% block body %}{% endblock %}
 <script>
+  function csrfToken() {
+    const prefix = document.body.dataset.csrfCookie + "=";
+    const cookie = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix));
+    return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : "";
+  }
+
   // O Django troca o token CSRF a cada login. Se outra aba entrou com outra conta, o token impresso
   // neste HTML fica velho; antes de enviar, usamos o token atual do cookie.
   document.addEventListener("submit", (e) => {
     const field = e.target.querySelector("input[name=csrfmiddlewaretoken]");
-    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    if (field && match) field.value = decodeURIComponent(match[1]);
+    const token = csrfToken();
+    if (field && token) field.value = token;
   }, true);
 </script>
 {% block scripts %}{% endblock %}

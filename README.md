@@ -31,11 +31,11 @@ Abra http://127.0.0.1:8000/. Com `DJANGO_DEBUG=1`, a tela de login lista os CEOs
 | `ceo.tijolao` | CEO — Tijolão (Quirinópolis/GO) | `/painel/` |
 | `ceo.goldko`, `ceo.agro`, `ceo.autopecas` | CEO das outras empresas de teste | `/painel/` |
 
-Para atualizar o banco existente, execute `python manage.py migrate`. A atualização desativa as credenciais antigas dos funcionários e preserva seus registros e históricos. Na seção **Funcionários**, use **Salvar código** para habilitar o acesso de um funcionário que já existia. Se a tela de login local estiver sem as contas de CEO, execute `python manage.py seed_demo`.
+Para atualizar o banco existente, execute `python manage.py migrate`. A atualização desativa as credenciais antigas, gera códigos para funcionários que estavam sem código e preserva seus históricos. Consulte os códigos na seção **Funcionários**. Se a tela de login local estiver sem as contas de CEO, execute `python manage.py seed_demo`.
 
 ## Vincular um relógio
 
-1. No painel do CEO, abra **Funcionários** e copie o link da empresa para abrir no relógio. Em um teste local no mesmo computador, abra o link em outro perfil do navegador ou em uma janela privativa.
+1. No painel do CEO, clique em **Abrir relógio** para começar uma vinculação do zero em outra aba. Para abrir em outro dispositivo, copie o link da empresa na seção **Funcionários**.
 2. Na primeira abertura, o relógio exibe um código como `ABC1234`. No painel, cadastre o nome do funcionário e esse código. No relógio, clique em **Vincular este código**.
 3. Se o funcionário já tem um código cadastrado, digite-o e escolha **Usar código existente**. Ao abrir `/relogio/` sem o link da empresa, informe também o identificador exibido no painel, como `tijolao`.
 
@@ -59,7 +59,7 @@ Cadastre e vincule o funcionário antes de testar tarefas e treinamentos. Use o 
 4. **Treinamento:** selecione o funcionário e escreva o que ele precisa praticar. Também é possível citar o nome na orientação digitada ou ditar *"Bruna precisa melhorar a conferência das etiquetas de argamassa"*. O treinamento com orientações e perguntas aparece em **Teste** no relógio. A nota fica no painel.
 5. **Produtos:** o CEO lança um produto em *Produtos*. No relógio, em **Conversar**, pergunte "tem <produto>?": o agente responde com SKU, preço e fonte.
 6. **Gravar:** no relógio, toque em **Gravar**, fale, pare, revise e envie. O CEO ouve em *Gravações*.
-7. **Abrir relógio (CEO):** o botão no painel (ou o nome do funcionário acima das tarefas) mostra o relógio dele em tempo real, só para leitura.
+7. **Ver relógio (CEO):** abra a visualização do funcionário pela lista de funcionários ou pelo nome acima das tarefas.
 8. **Base de conhecimento:** cadastre um PDF de até 10 MB e 150 páginas. Documentos digitalizados ficam disponíveis para download. A geração de treinamento usa PDFs com texto pesquisável.
 9. **Relatórios:** use **Gerar Relatório** para salvar uma visão dos últimos 30 dias, com métricas gerais e por funcionário.
 

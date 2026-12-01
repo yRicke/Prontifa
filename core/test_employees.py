@@ -1,4 +1,9 @@
+from importlib import import_module
+from types import SimpleNamespace
+
+from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import Client, TestCase, override_settings
 
 from .models import Membership, Tenant
@@ -86,3 +91,49 @@ class EmployeePairingTests(Base):
         employee.refresh_from_db()
         self.assertEqual(employee.employee_code, "ABC1234")
         self.assertTrue(employee.user.trainings.exists())
+
+    def test_backfill_preserves_registered_codes_and_generates_missing_ones(self):
+        team = Membership.objects.filter(tenant__slug="tijolao", role=Membership.SELLER)
+        team.filter(user__username="bruna.tijolao").update(employee_code=None)
+        team.filter(user__username="caio.tijolao").update(employee_code="")
+        backfill = import_module("core.migrations.0004_generate_employee_codes")
+        backfill.generate_missing_codes(apps, SimpleNamespace(connection=connection))
+
+        codes = dict(team.values_list("user__username", "employee_code"))
+        self.assertEqual(codes["vendedor.teste"], "VEN1001")
+        self.assertRegex(codes["bruna.tijolao"], r"^[A-Z]{3}[0-9]{4}$")
+        self.assertRegex(codes["caio.tijolao"], r"^[A-Z]{3}[0-9]{4}$")
+        self.assertEqual(len(codes), len(set(codes.values())))
+
+    def test_ceo_opens_clean_watch_and_keeps_separate_session(self):
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.User.objects.get(username="ceo.tijolao"))
+        panel = browser.get("/painel/")
+        ceo_token = browser.cookies["csrftoken"].value
+        self.assertContains(panel, "/relogio/simulador/?novo=1&amp;empresa=tijolao")
+        entry = "/relogio/simulador/?novo=1&empresa=tijolao"
+        initial = browser.get(entry, follow=True)
+        self.assertContains(initial, "Usar código existente")
+        self.assertContains(initial, 'id="pairing-code"')
+        self.assertEqual(browser.get("/relogio/simulador/api/state/").status_code, 401)
+        suggested = initial.context["suggested_code"]
+        self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
+        employee = self.register(self.ceo, "Ana").json()["employee"]
+        sim_token = browser.cookies["watch_csrftoken"].value
+        response = browser.post("/relogio/simulador/", {"company": "tijolao", "action": "existing", "code": "ABC1234",
+                                                        "csrfmiddlewaretoken": sim_token})
+        self.assertRedirects(response, "/relogio/simulador/")
+        self.assertEqual(browser.get("/relogio/simulador/api/state/").json()["me"]["name"], "Ana")
+        self.assertEqual(browser.get("/api/state/").json()["me"]["role"], Membership.MANAGER)
+        self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
+        mission = browser.post("/api/missions/", {
+            "idempotency_key": "test-sim-watch", "title": "Conferir prateleira", "assignee_id": employee["id"],
+        }, content_type="application/json", HTTP_X_CSRFTOKEN=ceo_token).json()["mission"]
+        action = f"/relogio/simulador/api/missions/{mission['id']}/accept/"
+        self.assertEqual(browser.post(action, {}, content_type="application/json", HTTP_X_CSRFTOKEN=ceo_token).status_code, 403)
+        sim_token = browser.cookies["watch_csrftoken"].value
+        self.assertEqual(browser.post(action, {}, content_type="application/json", HTTP_X_CSRFTOKEN=sim_token).status_code, 200)
+        next_watch = browser.get(entry, follow=True)
+        self.assertNotEqual(next_watch.context["suggested_code"], suggested)
+        self.assertEqual(browser.get("/relogio/simulador/api/state/").status_code, 401)
+        self.assertEqual(browser.get("/painel/").status_code, 200)

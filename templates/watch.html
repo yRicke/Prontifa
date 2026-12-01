@@ -18,7 +18,7 @@
       <a class="w-link" href="{% url 'panel' %}">Voltar ao painel</a>
     {% else %}
       <span class="w-who">{{ member.display_name }}</span>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="w-link" type="submit">Sair</button></form>
+      <form method="post" action="{{ watch_logout }}">{% csrf_token %}<button class="w-link" type="submit">Sair</button></form>
     {% endif %}
   </div>
 </header>
@@ -133,7 +133,12 @@
 </main>
 {% endblock %}
 {% block scripts %}
-<script>window.PRONTIFA = { mirror: {{ mirror|yesno:"true,false" }}, name: "{{ member.display_name|escapejs }}", pairingUrl: "{{ pairing_url|default:''|escapejs }}" };</script>
+<script>window.PRONTIFA = {
+  mirror: {{ mirror|yesno:"true,false" }},
+  name: "{{ member.display_name|escapejs }}",
+  pairingUrl: "{{ pairing_url|default:''|escapejs }}",
+  apiPrefix: "{{ api_prefix|default:''|escapejs }}",
+};</script>
 <script src="{% static 'common.js' %}"></script>
 <script src="{% static 'live.js' %}" data-enabled="{{ live_transcription|yesno:'true,false' }}"></script>
 <script src="{% static 'watch.js' %}"></script>

@@ -55,7 +55,7 @@ def api(roles=None):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             m = membership_of(request.user)
-            if not m:
+            if not m or (request.is_watch_simulator and m.role != EMPLOYEE):
                 return JsonResponse({"error": "Faça login."}, status=401)
             if roles and m.role not in roles:
                 deny(request, "role_denied", f"{view.__name__} por {m.role}")
@@ -185,9 +185,9 @@ def login_page(request, error, status=200):
 
 def csrf_failure(request, reason=""):
     """Falha de CSRF (normalmente token velho após login em outra aba): resposta amigável, sem executar a ação."""
-    if request.path.startswith("/api/"):
+    if request.path_info.startswith("/api/") or request.path.startswith(reverse("watch_simulator") + "api/"):
         return JsonResponse({"error": "Sua sessão mudou (login em outra aba). Recarregue a página."}, status=403)
-    if request.path == reverse("watch") and not membership_of(request.user):
+    if request.path in (reverse("watch"), reverse("watch_simulator")):
         return watch_pairing_page(request, request.POST.get("company", "")[:50],
                                   "Sua sessão mudou. Tente vincular o relógio novamente.", status=403)
     return login_page(request, "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.", status=403)
@@ -202,8 +202,15 @@ def demo_accounts():
                             key=lambda m: (m.tenant.slug != "tijolao", m.tenant.name, m.display_name))]
 
 
-def watch_url(company):
-    return f"{reverse('watch')}?{urlencode({'empresa': company})}"
+def watch_url(company, route="watch", fresh=False):
+    params = {"novo": "1"} if fresh else {}
+    if company:
+        params["empresa"] = company
+    return f"{reverse(route)}?{urlencode(params)}" if params else reverse(route)
+
+
+def watch_route(request):
+    return "watch_simulator" if request.is_watch_simulator else "watch"
 
 
 @require_POST
@@ -211,7 +218,9 @@ def logout_view(request):
     member = membership_of(request.user)
     logout(request)
     if member and member.role == EMPLOYEE:
-        return redirect(watch_url(member.tenant.slug))
+        return redirect(watch_url(member.tenant.slug, watch_route(request)))
+    if request.is_watch_simulator:
+        return redirect("watch_simulator")
     return redirect("login")
 
 
@@ -231,7 +240,8 @@ def panel(request):
     if m.role != CEO:
         return redirect("watch")
     return render(request, "panel.html", {"member": m, "live_transcription": bool(settings.GEMINI_API_KEY),
-                                          "pairing_url": request.build_absolute_uri(watch_url(m.tenant.slug))})
+                                          "pairing_url": request.build_absolute_uri(watch_url(m.tenant.slug)),
+                                          "fresh_watch_url": watch_url(m.tenant.slug, "watch_simulator", fresh=True)})
 
 
 @never_cache
@@ -239,16 +249,25 @@ def panel(request):
 @require_http_methods(["GET", "POST"])
 def watch(request):
     """O funcionário só tem o relógio. O CEO abre o mesmo relógio, em modo espelho, para qualquer funcionário."""
+    route = watch_route(request)
+    if request.is_watch_simulator and request.method == "GET" and request.GET.get("novo") == "1":
+        request.session.flush()
+        return redirect(watch_url(request.GET.get("empresa", "")[:50], route))
+
     m = membership_of(request.user)
-    if not m:
+    if not m or (request.is_watch_simulator and m.role != EMPLOYEE):
         if request.method == "POST":
             return pair_watch(request)
         return watch_pairing_page(request, request.GET.get("empresa", "")[:50])
     if request.method == "POST":
-        return redirect("watch")
+        return redirect(route)
     if m.role == EMPLOYEE:
-        return render(request, "watch.html", {"member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY),
-                                              "pairing_url": watch_url(m.tenant.slug)})
+        return render(request, "watch.html", {
+            "member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY),
+            "pairing_url": watch_url(m.tenant.slug, route),
+            "watch_logout": reverse("watch_simulator_logout" if request.is_watch_simulator else "logout"),
+            "api_prefix": reverse(route).rstrip("/") if request.is_watch_simulator else "",
+        })
     employees = employees_of(m.tenant)
     try:
         selected = int(request.GET.get("funcionario") or (employees[0]["id"] if employees else 0))
@@ -258,7 +277,7 @@ def watch(request):
 
 
 def watch_pairing_page(request, company, error=None, status=200):
-    return render(request, "watch_pairing.html", {"company": company, "error": error,
+    return render(request, "watch_pairing.html", {"company": company, "error": error, "watch_action": reverse(watch_route(request)),
                                                  "suggested_code": enrollment.suggested_watch_code(request)}, status=status)
 
 
@@ -288,7 +307,7 @@ def pair_watch(request):
         return watch_pairing_page(request, company[:50], "Código não encontrado para esta empresa. Confira com o CEO.", status=400)
     request.session.pop("watch_suggested_code", None)
     login(request, member.user, backend="django.contrib.auth.backends.ModelBackend")
-    return redirect("watch")
+    return redirect(watch_route(request))
 
 
 def registered_employee_data(member):
