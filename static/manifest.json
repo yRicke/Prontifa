@@ -1,0 +1,9 @@
+{
+  "name": "Prontifa — Fase 01",
+  "short_name": "Prontifa",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071820",
+  "theme_color": "#071820",
+  "icons": [{ "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

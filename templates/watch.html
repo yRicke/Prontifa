@@ -1,2 +1,137 @@
-{% load static %}<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Prontifa | Relógio</title><link rel="stylesheet" href="{% static 'app.css' %}"><script defer src="{% static 'common.js' %}"></script><script defer src="{% static 'watch.js' %}"></script></head><body class="simulator"><header class="sim-header"><a class="brand" href="/"><span class="logo">P</span><span>prontifa<span class="brand-dot">.</span></span></a><a href="/" class="secondary">Painel de gestão ↗</a></header><main class="sim-content"><div class="sim-intro"><span class="eyebrow">DEVICE SIMULATOR / 01</span><h1>Seu trabalho,<br>no seu pulso.</h1><p>Experimente a interface do relógio corporativo. O dispositivo consulta o servidor automaticamente.</p><div class="sim-code"><small>IDENTIFICADOR DO DISPOSITIVO</small><strong id="outer-code">AXB123</strong><span id="connection"><i class="online-dot"></i> Conectando...</span></div><p class="muted">Abra o painel em outra aba para vincular este relógio, enviar demandas e testar quizzes.</p><label class="device-picker">Simular outro código<form id="change-code"><input name="code" required maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="AXB123"><button class="secondary">Trocar</button></form></label></div><div class="watch-stage"><div class="strap top"></div><div class="watch-case"><div class="crown"></div><div class="watch-screen"><header class="watch-bar"><span id="clock">09:41</span><span>◉ ▰</span></header><div id="watch-notice" role="status"></div><main id="watch-body"></main><footer class="watch-footer"><button id="watch-home" aria-label="Voltar ao início">━</button></footer></div></div><div class="strap bottom"></div><span class="sim-caption">PRONTIFA OS · PROTÓTIPO WEB</span></div></main></body></html>
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Relógio{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'watch.css' %}">{% endblock %}
+{% block body_class %}watch-page{% if mirror %} mirror{% endif %}{% endblock %}
+{% block body %}
+<div class="test-banner" role="note">AMBIENTE DE TESTE · dados fictícios{% if mirror %} · visualização do CEO (somente leitura){% endif %}</div>
+<header class="w-top">
+  {% include "_logo.html" with tag="Relógio · Fase 01" %}
+  <div class="w-top-actions">
+    {% if mirror %}
+      <label class="sr-only" for="mirror-select">Funcionário</label>
+      <select id="mirror-select" class="w-select">
+        {% for e in employees %}<option value="{{ e.id }}"{% if e.id == selected %} selected{% endif %}>{{ e.name }}</option>{% endfor %}
+      </select>
+      <a class="w-link" href="{% url 'panel' %}">Voltar ao painel</a>
+    {% else %}
+      <span class="w-who">{{ member.display_name }}</span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="w-link" type="submit">Sair</button></form>
+    {% endif %}
+  </div>
+</header>
+
+<main class="w-stage">
+  <div class="strap top" aria-hidden="true"></div>
+  <div class="watch-case" id="case">
+    <span class="crown" aria-hidden="true"></span>
+    <div class="face" id="face">
+
+      <!-- INÍCIO -->
+      <section class="screen active" data-screen="home" aria-label="Início">
+        <div class="home-time"><span id="clock">--:--</span><small id="date"></small></div>
+        <button class="alert-pill hidden" id="alert-pill" data-go="tasks"></button>
+        <div class="tiles">
+          <button class="tile" data-go="tasks"><span class="tile-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>
+            <i class="badge hidden" id="badge-tasks"></i></span>Tarefas</button>
+          <button class="tile" data-go="chat"><span class="tile-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg></span>Conversar</button>
+          <button class="tile" data-go="tests"><span class="tile-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M7 10.5V16c3 2 7 2 10 0v-5.5"/></svg>
+            <i class="badge hidden" id="badge-tests"></i></span>Teste</button>
+          <button class="tile tile-rec" data-go="record"><span class="tile-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>Gravar</button>
+        </div>
+        <div class="conn" id="conn"><i></i><span>Conectado</span></div>
+      </section>
+
+      <!-- TAREFAS -->
+      <section class="screen" data-screen="tasks" aria-label="Tarefas">
+        <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Tarefas</h2><span class="mini-clock"></span></header>
+        <div class="list" id="task-list"></div>
+      </section>
+
+      <section class="screen" data-screen="task" aria-label="Tarefa">
+        <header class="s-head"><button class="back" data-go="tasks" aria-label="Voltar">‹</button><h2>Tarefa</h2><span class="mini-clock"></span></header>
+        <div id="task-detail" class="task-detail"></div>
+      </section>
+
+      <section class="screen" data-screen="reject" aria-label="Recusar tarefa">
+        <header class="s-head"><button class="back" data-go="task" aria-label="Voltar">‹</button><h2>Recusar</h2><span class="mini-clock"></span></header>
+        <p class="ask">Por que você não pode aceitar?</p>
+        <div class="chips" id="reason-chips">
+          <button type="button">Estou em outra tarefa</button>
+          <button type="button">Falta material</button>
+          <button type="button">Fora do meu turno</button>
+          <button type="button">Preciso de ajuda</button>
+        </div>
+        <textarea id="reason" class="w-input" maxlength="500" placeholder="Digite ou fale o motivo"></textarea>
+        <div class="row">
+          <button class="round-btn small" id="reason-mic" aria-label="Falar o motivo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <button class="w-btn danger" id="reject-send" disabled>Enviar recusa</button>
+        </div>
+      </section>
+
+      <!-- CONVERSAR -->
+      <section class="screen" data-screen="chat" aria-label="Conversar com o agente">
+        <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Agente</h2><span class="mini-clock"></span></header>
+        <div class="chat" id="chat" aria-live="polite">
+          <div class="msg bot">Olá! Sou o agente de IA da empresa. Pergunte sobre produtos, suas tarefas ou seus testes.</div>
+        </div>
+        <form class="chat-bar" id="chat-form">
+          <input class="w-input" id="chat-input" maxlength="1000" placeholder="Digite…" autocomplete="off">
+          <button class="round-btn small" type="button" id="chat-mic" aria-label="Segure para falar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        </form>
+        <p class="hint" id="chat-hint">Segure o microfone para falar</p>
+      </section>
+
+      <!-- TESTE -->
+      <section class="screen" data-screen="tests" aria-label="Testes">
+        <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Teste</h2><span class="mini-clock"></span></header>
+        <div class="list" id="test-list"></div>
+      </section>
+
+      <section class="screen" data-screen="quiz" aria-label="Responder teste">
+        <header class="s-head"><button class="back" data-go="tests" aria-label="Sair do teste">‹</button><h2 id="quiz-step">1/1</h2><span class="mini-clock"></span></header>
+        <div id="quiz-body" class="quiz"></div>
+      </section>
+
+      <!-- GRAVAR -->
+      <section class="screen" data-screen="record" aria-label="Gravação de áudio">
+        <header class="s-head"><button class="back" data-go="home" aria-label="Voltar">‹</button><h2>Gravar</h2><span class="mini-clock"></span></header>
+        <div id="rec-idle" class="rec">
+          <button class="rec-btn" id="rec-start" aria-label="Iniciar gravação"><i></i></button>
+          <p class="hint">Toque para gravar. Só grava enquanto você mandar.</p>
+          <p class="fine">Não grave clientes ou terceiros sem autorização.</p>
+        </div>
+        <div id="rec-live" class="rec hidden">
+          <div class="rec-on"><i></i>GRAVANDO</div>
+          <div class="rec-timer" id="rec-timer">00:00</div>
+          <p class="rec-live-text" id="rec-live-text"></p>
+          <button class="rec-btn stop" id="rec-stop" aria-label="Parar gravação"><i></i></button>
+        </div>
+        <div id="rec-review" class="rec hidden">
+          <audio id="rec-audio" controls></audio>
+          <label class="fine" for="rec-text">Transcrição (revise antes de enviar)</label>
+          <textarea id="rec-text" class="w-input" maxlength="8000" placeholder="Sem transcrição automática neste navegador. Escreva um resumo, se quiser."></textarea>
+          <div class="row">
+            <button class="w-btn ghost" id="rec-discard">Descartar</button>
+            <button class="w-btn" id="rec-send">Enviar ao CEO</button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+  <div class="strap bottom" aria-hidden="true"></div>
+  <p class="w-caption">{% if mirror %}Você está vendo o relógio deste funcionário em tempo real. As respostas são dadas pelo próprio funcionário, no relógio dele.{% else %}Simulador do relógio Prontifa. Tarefas, agente, teste e gravação no seu pulso.{% endif %}</p>
+</main>
+{% endblock %}
+{% block scripts %}
+<script>window.PRONTIFA = { mirror: {{ mirror|yesno:"true,false" }}, name: "{{ member.display_name|escapejs }}" };</script>
+<script src="{% static 'common.js' %}"></script>
+<script src="{% static 'watch.js' %}"></script>
+{% endblock %}

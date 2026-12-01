@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Entrar{% endblock %}
+{% block body %}
+<main class="login">
+  <section class="login-hero">
+    {% include "_logo.html" with tag="Inteligência em ação" %}
+    <div style="display:grid;gap:18px">
+      <h1>Prontidão para o <em>novo mercado.</em></h1>
+      <p>Fase 01 · MVP de validação. O CEO cria tarefas, testes e produtos no painel. O funcionário usa só o relógio: aceita ou recusa tarefas (dizendo o motivo), conversa com o agente, responde testes e grava áudio.</p>
+      <div class="login-steps" aria-label="Funções do relógio">
+        <span><b>⌚</b> Tarefas</span><span><b>⌚</b> Conversar</span><span><b>⌚</b> Teste</span><span><b>⌚</b> Gravar</span>
+      </div>
+    </div>
+    <p style="font-size:12px">Ambiente de teste com dados fictícios. Identidade visual conceitual; marca final a confirmar.</p>
+  </section>
+  <section class="login-card">
+    <div>
+      <h2 style="font-size:24px">Entrar</h2>
+      <p class="sub" style="color:var(--muted-ink);margin-top:6px">Use uma conta de teste. O acesso é validado por empresa e perfil.</p>
+    </div>
+    {% if error %}<div class="warn-box" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" id="login-form">
+      {% csrf_token %}
+      <div class="field"><label for="username">Usuário</label><input class="input" id="username" name="username" autocomplete="username" required></div>
+      <div class="field"><label for="password">Senha</label><input class="input" id="password" name="password" type="password" autocomplete="current-password" required></div>
+      <button class="btn btn-dark" type="submit">Entrar</button>
+    </form>
+    {% if demo %}
+    <div style="display:grid;gap:8px">
+      <p style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-ink)">Contas de teste (somente modo de desenvolvimento)</p>
+      <div class="demo-list">
+        {% for d in demo %}
+        <button type="button" data-user="{{ d.username }}"><span><b>{{ d.name }}</b><br><small>{{ d.tenant }}</small></span><span class="chip">{{ d.role }}</span></button>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}{% if demo %}
+<script>
+  // Atalho de demonstração: preenche a conta de teste e entra. Só aparece com DEBUG ativo.
+  document.querySelectorAll("[data-user]").forEach((b) => b.addEventListener("click", () => {
+    document.getElementById("username").value = b.dataset.user;
+    document.getElementById("password").value = "{{ demo_password|escapejs }}";
+    document.getElementById("login-form").requestSubmit();
+  }));
+</script>
+{% endif %}{% endblock %}

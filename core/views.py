@@ -1,175 +1,606 @@
+import csv
 import json
-import re
-from datetime import date
+import os
+from datetime import datetime
+from functools import wraps
+
+from django.conf import settings
+from django.contrib.auth import authenticate, login, logout
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
-from django.shortcuts import render
+from django.http import FileResponse, HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_http_methods
-from rest_framework import serializers
-from .models import Employee, Demand, Knowledge, Training, Recording
-from .services import assistant_reply
+from django.views.decorators.http import require_http_methods, require_POST
 
-@ensure_csrf_cookie
-def dashboard(request):
-    return render(request, "dashboard.html")
+from .models import CatalogItem, Membership, Mission, MissionEvent, Recording, SecurityEvent, Training, VoiceLog
+from .seed import DEMO_PASSWORD
+from .services import (catalog_data, create_draft, lookup_catalog, manager_intent, metrics, seller_intent,
+                       validate_questions)
 
-@ensure_csrf_cookie
-def watch(request):
-    return render(request, "watch.html")
+CEO = Membership.MANAGER
+EMPLOYEE = Membership.SELLER
 
-def error(message, status=400):
-    return JsonResponse({"error":str(message)}, status=status)
+
+# --------------------------------------------------------------------------- utilidades
+
+class ApiError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def membership_of(user):
+    if not user.is_authenticated:
+        return None
+    return Membership.objects.select_related("tenant").filter(user=user).first()
+
+
+def deny(request, action, detail=""):
+    m = membership_of(request.user)
+    SecurityEvent.objects.create(tenant=m.tenant if m else None, user=request.user if request.user.is_authenticated else None,
+                                 action=action, detail=detail[:240])
+
+
+def api(roles=None):
+    """Exige sessão autenticada com vínculo a uma empresa e, se informado, um dos perfis."""
+
+    def decorator(view):
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            m = membership_of(request.user)
+            if not m:
+                return JsonResponse({"error": "Faça login."}, status=401)
+            if roles and m.role not in roles:
+                deny(request, "role_denied", f"{view.__name__} por {m.role}")
+                return JsonResponse({"error": "Seu perfil não permite esta ação."}, status=403)
+            request.member = m
+            request.tenant = m.tenant
+            try:
+                return view(request, *args, **kwargs)
+            except ApiError as exc:
+                return JsonResponse({"error": str(exc)}, status=exc.status)
+
+        return wrapper
+
+    return decorator
+
 
 def body(request):
     try:
-        data = json.loads(request.body)
-        if not isinstance(data, dict):
-            raise ValueError()
-        return data
+        data = json.loads(request.body or b"{}")
     except (ValueError, UnicodeDecodeError):
-        raise ValueError("JSON inválido.")
+        raise ApiError("JSON inválido.")
+    if not isinstance(data, dict):
+        raise ApiError("JSON inválido.")
+    return data
 
-def string(data, field, limit=10000, required=True):
+
+def text_field(data, field, limit, required=True):
     value = data.get(field, "")
-    if not isinstance(value, str) or (required and not value.strip()) or len(value) > limit:
-        raise ValueError("Campo inválido: " + field)
+    if value is None:
+        value = ""
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise ApiError("Campo inválido: " + field)
     return value.strip()
 
-def employee_data(e):
-    return {"id":e.id,"name":e.name,"role":e.role,"code":e.code}
 
-def demand_data(d):
-    return {"id":d.id,"employee_id":d.employee_id,"title":d.title,"instructions":d.instructions,"due_date":str(d.due_date or ""),"status":d.status}
+def iso(dt):
+    return timezone.localtime(dt).isoformat() if dt else None
 
-def training_data(t, manager=False):
-    questions = t.questions if manager else [{"prompt":q["prompt"],"options":q["options"]} for q in t.questions]
-    return {"id":t.id,"employee_id":t.employee_id,"title":t.title,"questions":questions,"score":t.score,"completed":t.completed_at is not None}
+
+def mission_data(m):
+    return {
+        "id": str(m.id), "title": m.title, "description": m.description, "status": m.status,
+        "status_label": m.get_status_display(), "assignee_id": m.assignee_id,
+        "assignee_name": m.assignee.membership.display_name, "creator_name": m.creator.membership.display_name,
+        "due_at": iso(m.due_at), "source": m.source, "created_at": iso(m.created_at), "accepted_at": iso(m.accepted_at),
+        "rejected_at": iso(m.rejected_at), "reject_reason": m.reject_reason, "completed_at": iso(m.completed_at),
+        "verified_at": iso(m.verified_at), "cancelled_at": iso(m.cancelled_at),
+    }
+
+
+def training_data(t, for_ceo=False):
+    questions = t.questions if for_ceo else [{"prompt": q["prompt"], "options": q["options"]} for q in t.questions]
+    data = {"id": str(t.id), "title": t.title, "assignee_id": t.assignee_id, "assignee_name": t.assignee.membership.display_name,
+            "questions": questions, "score": t.score, "completed_at": iso(t.completed_at), "created_at": iso(t.created_at)}
+    if for_ceo:
+        data["answers"] = t.answers
+    return data
+
 
 def recording_data(r):
-    return {"id":r.id,"employee_id":r.employee_id,"transcript":r.transcript,"created_at":r.created_at.isoformat()}
+    return {"id": str(r.id), "user": r.user.membership.display_name, "user_id": r.user_id, "duration_s": r.duration_s,
+            "transcript": r.transcript, "has_audio": bool(r.audio), "created_at": iso(r.created_at)}
 
-class PairSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=120)
-    role = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
-    code = serializers.RegexField(r"^[A-Z0-9]{6}$")
 
-def manager_state():
-    employees = [employee_data(e) for e in Employee.objects.order_by("name")]
-    demands = [demand_data(d) for d in Demand.objects.order_by("-id")]
-    trainings = [training_data(t, True) for t in Training.objects.order_by("-id")]
-    recordings = [recording_data(r) for r in Recording.objects.order_by("-id")]
-    knowledge = list(Knowledge.objects.order_by("-id").values("id","title","content"))
-    return {"employees":employees,"demands":demands,"trainings":trainings,"recordings":recordings,"knowledge":knowledge}
+def employees_of(tenant):
+    return [{"id": m.user_id, "name": m.display_name}
+            for m in tenant.members.filter(role=EMPLOYEE).order_by("display_name")]
 
-def validate_questions(questions):
-    if not isinstance(questions,list) or not 1 <= len(questions) <= 20:
-        raise ValueError("Inclua de 1 a 20 perguntas.")
-    clean=[]
-    for q in questions:
-        if not isinstance(q,dict):
-            raise ValueError("Pergunta inválida.")
-        prompt=string(q,"prompt",240)
-        options=q.get("options")
-        correct=q.get("correct")
-        if not isinstance(options,list) or not 2 <= len(options) <= 4 or any(not isinstance(o,str) or not o.strip() or len(o)>150 for o in options):
-            raise ValueError("Cada pergunta precisa de 2 a 4 alternativas.")
-        if type(correct) is not int or not 0 <= correct < len(options):
-            raise ValueError("Marque uma alternativa correta.")
-        clean.append({"prompt":prompt,"options":[o.strip() for o in options],"correct":correct})
-    return clean
 
-@require_http_methods(["GET","POST"])
-def manager(request):
-    # Local demo only: no production authentication.
-    if request.method == "GET":
-        return JsonResponse(manager_state())
+def missions_qs(request):
+    qs = Mission.objects.filter(tenant=request.tenant).select_related("assignee__membership", "creator__membership")
+    if request.member.role == EMPLOYEE:
+        qs = qs.filter(assignee=request.user)
+    return qs
+
+
+def get_mission(request, mission_id):
+    """Busca escopada por empresa (e por responsável, para funcionário). Fora do escopo = 404."""
+    mission = missions_qs(request).filter(pk=mission_id).first()
+    if not mission:
+        deny(request, "mission_not_in_scope", str(mission_id))
+        raise ApiError("Tarefa não encontrada.", 404)
+    return mission
+
+
+def record(mission, type_, actor, **payload):
+    MissionEvent.objects.create(tenant=mission.tenant, mission=mission, type=type_, actor=actor, payload=payload)
+
+
+def employee_view(tenant, user):
+    """O que aparece no relógio de um funcionário (usado por ele mesmo e pelo espelho do CEO)."""
+    missions = (Mission.objects.filter(tenant=tenant, assignee=user).exclude(status=Mission.CANCELLED)
+                .select_related("assignee__membership", "creator__membership"))
+    trainings = Training.objects.filter(tenant=tenant, assignee=user).select_related("assignee__membership")
+    return {"missions": [mission_data(x) for x in missions], "trainings": [training_data(t) for t in trainings]}
+
+
+# --------------------------------------------------------------------------- páginas
+
+def login_view(request):
+    if membership_of(request.user):
+        return redirect("home")
+    error = None
+    if request.method == "POST":
+        user = authenticate(request, username=request.POST.get("username", "").strip(), password=request.POST.get("password", ""))
+        if user and membership_of(user):
+            login(request, user)
+            return redirect("home")
+        error = "Usuário ou senha inválidos."
+    return render(request, "login.html", {"error": error, "demo": demo_accounts(),
+                                          "demo_password": DEMO_PASSWORD if settings.DEBUG else ""})
+
+
+def csrf_failure(request, reason=""):
+    """Falha de CSRF (normalmente token velho após login em outra aba): resposta amigável, sem executar a ação."""
+    if request.path.startswith("/api/"):
+        return JsonResponse({"error": "Sua sessão mudou (login em outra aba). Recarregue a página."}, status=403)
+    return render(request, "login.html", {
+        "error": "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.",
+        "demo": demo_accounts(), "demo_password": DEMO_PASSWORD if settings.DEBUG else "",
+    }, status=403)
+
+
+def demo_accounts():
+    if not settings.DEBUG:
+        return []
+    return [{"username": m.user.username, "name": m.display_name, "role": m.get_role_display(), "tenant": m.tenant.name}
+            for m in sorted(Membership.objects.select_related("user", "tenant"),
+                            key=lambda m: (m.tenant.slug != "tijolao", m.tenant.name, m.role, m.display_name))]
+
+
+@require_POST
+def logout_view(request):
+    logout(request)
+    return redirect("login")
+
+
+def home(request):
+    m = membership_of(request.user)
+    if not m:
+        return redirect("login")
+    return redirect("panel" if m.role == CEO else "watch")
+
+
+@ensure_csrf_cookie
+def panel(request):
+    m = membership_of(request.user)
+    if not m:
+        return redirect("login")
+    if m.role != CEO:
+        return redirect("watch")
+    return render(request, "panel.html", {"member": m})
+
+
+@ensure_csrf_cookie
+def watch(request):
+    """O funcionário só tem o relógio. O CEO abre o mesmo relógio, em modo espelho, para qualquer funcionário."""
+    m = membership_of(request.user)
+    if not m:
+        return redirect("login")
+    if m.role == EMPLOYEE:
+        return render(request, "watch.html", {"member": m, "mirror": False})
+    employees = employees_of(m.tenant)
     try:
-        data=body(request)
-        action=data.get("action")
-        if action=="pair":
-            s=PairSerializer(data={**data,"code":string(data,"code",12).upper()})
-            if not s.is_valid():
-                return error(s.errors)
-            Employee.objects.create(**s.validated_data)
-        elif action=="knowledge":
-            Knowledge.objects.create(title=string(data,"title",180),content=string(data,"content",8000))
-        elif action in ("demand","training"):
-            e=Employee.objects.get(pk=data.get("employee_id"))
-            title=string(data,"title",180)
-            if action=="demand":
-                due=string(data,"due_date",10,False)
-                Demand.objects.create(employee=e,title=title,instructions=string(data,"instructions",5000),due_date=date.fromisoformat(due) if due else None)
-            else:
-                Training.objects.create(employee=e,title=title,questions=validate_questions(data.get("questions")))
-        elif action=="delete_recording":
-            Recording.objects.filter(pk=data.get("id")).delete()
-        else:
-            return error("Operação desconhecida.")
-        return JsonResponse(manager_state(),status=201)
-    except Employee.DoesNotExist:
-        return error("Funcionário não encontrado.",404)
+        selected = int(request.GET.get("funcionario") or (employees[0]["id"] if employees else 0))
+    except ValueError:
+        selected = 0
+    return render(request, "watch.html", {"member": m, "mirror": True, "employees": employees, "selected": selected})
+
+
+# --------------------------------------------------------------------------- API: estado
+
+@require_http_methods(["GET"])
+@api()
+def state(request):
+    m = request.member
+    base = {"me": {"id": request.user.id, "name": m.display_name, "role": m.role},
+            "tenant": {"name": request.tenant.name, "segment": request.tenant.get_segment_display(), "city": request.tenant.city},
+            "server_time": iso(timezone.now()), "ai_enabled": bool(os.getenv("OPENAI_API_KEY", "").strip())}
+
+    if m.role == EMPLOYEE:
+        return JsonResponse({**base, **employee_view(request.tenant, request.user)})
+
+    if request.GET.get("as"):  # Espelho do relógio: somente leitura, só funcionário da mesma empresa.
+        target = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE, user_id=request.GET["as"]).select_related("user").first()
+        if not target:
+            deny(request, "mirror_not_in_scope", request.GET["as"])
+            raise ApiError("Funcionário não encontrado.", 404)
+        return JsonResponse({**base, "mirror": {"id": target.user_id, "name": target.display_name},
+                             **employee_view(request.tenant, target.user)})
+
+    missions = list(missions_qs(request))
+    trainings = list(Training.objects.filter(tenant=request.tenant).select_related("assignee__membership"))
+    voice = list(VoiceLog.objects.filter(tenant=request.tenant).select_related("user__membership").order_by("-created_at"))
+    recordings = Recording.objects.filter(tenant=request.tenant).select_related("user__membership")
+    return JsonResponse({
+        **base,
+        "missions": [mission_data(x) for x in missions],
+        "employees": employees_of(request.tenant),
+        "trainings": [training_data(t, for_ceo=True) for t in trainings],
+        "recordings": [recording_data(r) for r in recordings],
+        "metrics": metrics(missions, voice, SecurityEvent.objects.filter(tenant=request.tenant).count(), trainings),
+        "voice_log": [{"id": v.id, "user": v.user.membership.display_name, "transcript": v.transcript, "intent": v.intent,
+                       "reply": v.reply, "mode": v.mode, "correct": v.correct, "created_at": iso(v.created_at)} for v in voice[:40]],
+    })
+
+
+# --------------------------------------------------------------------------- API: tarefas (missões)
+
+@require_POST
+@api(roles=[CEO])
+def mission_create(request):
+    data = body(request)
+    key = text_field(data, "idempotency_key", 64)
+    existing = Mission.objects.filter(tenant=request.tenant, idempotency_key=key).first()
+    if existing:  # Reenvio seguro após falha de rede: devolve a mesma tarefa.
+        return JsonResponse({"mission": mission_data(existing), "duplicate": True}, status=200)
+    title = text_field(data, "title", 160)
+    description = text_field(data, "description", 2000, required=False)
+    assignee = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE, user_id=data.get("assignee_id")).first()
+    if not assignee:
+        deny(request, "assignee_not_in_tenant", str(data.get("assignee_id")))
+        raise ApiError("Selecione um funcionário desta empresa.")
+    due_at = None
+    if data.get("due_at"):
+        try:
+            due_at = datetime.fromisoformat(text_field(data, "due_at", 40))
+        except ValueError:
+            raise ApiError("Prazo inválido.")
+        if timezone.is_naive(due_at):
+            due_at = timezone.make_aware(due_at)
+    source = "voice" if data.get("source") == "voice" else "text"
+    try:
+        with transaction.atomic():
+            mission = Mission.objects.create(
+                tenant=request.tenant, creator=request.user, assignee=assignee.user, title=title, description=description,
+                due_at=due_at, source=source, origin_text=text_field(data, "origin_text", 1000, required=False), idempotency_key=key,
+            )
+            record(mission, "mission_created", request.user, title=title, source=source)
+            record(mission, "assigned", request.user, assignee_id=assignee.user_id)
     except IntegrityError:
-        return error("Código já vinculado.",409)
-    except (ValueError, TypeError) as exc:
-        return error(exc)
+        mission = Mission.objects.get(tenant=request.tenant, idempotency_key=key)
+        return JsonResponse({"mission": mission_data(mission), "duplicate": True}, status=200)
+    return JsonResponse({"mission": mission_data(mission), "duplicate": False}, status=201)
 
-def device_state(e):
-    return {"employee":employee_data(e),"demands":[demand_data(d) for d in e.demands.order_by("-id")],"trainings":[training_data(t) for t in e.trainings.order_by("-id")]}
 
-@require_http_methods(["GET","POST"])
-def device(request,code):
-    e=Employee.objects.filter(code=code.upper()).first()
-    if not e:
-        return JsonResponse({"employee":None,"demands":[],"trainings":[]}) if request.method=="GET" else error("Relógio não vinculado.",404)
-    if request.method=="GET":
-        return JsonResponse(device_state(e))
+# ação -> (perfil, estados de origem, estado final, campo de horário, evento)
+TRANSITIONS = {
+    "accept": (EMPLOYEE, {Mission.SENT}, Mission.ACCEPTED, "accepted_at", "accepted"),
+    "reject": (EMPLOYEE, {Mission.SENT}, Mission.REJECTED, "rejected_at", "rejected"),
+    "complete": (EMPLOYEE, {Mission.ACCEPTED}, Mission.COMPLETED, "completed_at", "completed"),
+    "verify": (CEO, {Mission.COMPLETED}, Mission.COMPLETED, "verified_at", "verified"),
+    "cancel": (CEO, {Mission.SENT, Mission.ACCEPTED}, Mission.CANCELLED, "cancelled_at", "cancelled"),
+}
+VERBS = dict(accept="aceitar", reject="recusar", complete="concluir", verify="verificar", cancel="cancelar")
+
+
+@require_POST
+@api()
+def mission_action(request, mission_id, action):
+    if action not in TRANSITIONS:
+        raise ApiError("Ação desconhecida.", 404)
+    role, sources, target, stamp, event = TRANSITIONS[action]
+    if request.member.role != role:
+        deny(request, "role_denied", f"{action} por {request.member.role}")
+        raise ApiError("Seu perfil não permite esta ação.", 403)
+    reason = ""
+    if action == "reject":
+        reason = text_field(body(request), "reason", 500, required=False)
+        if len(reason) < 3:
+            raise ApiError("Diga o motivo da recusa.")
+    with transaction.atomic():
+        mission = get_mission(request, mission_id)
+        mission = Mission.objects.select_for_update().get(pk=mission.pk)
+        if getattr(mission, stamp):  # Repetição da mesma ação: idempotente, sem novo evento.
+            return JsonResponse({"mission": mission_data(mission), "duplicate": True})
+        if mission.status not in sources:
+            raise ApiError(f"Não é possível {VERBS[action]} uma tarefa {mission.get_status_display().lower()}.", 409)
+        mission.status = target
+        setattr(mission, stamp, timezone.now())
+        fields = ["status", stamp]
+        if action == "reject":
+            mission.reject_reason = reason
+            fields.append("reject_reason")
+        mission.save(update_fields=fields)
+        record(mission, event, request.user, **({"reason": reason} if reason else {}))
+    return JsonResponse({"mission": mission_data(mission), "duplicate": False})
+
+
+@require_http_methods(["GET"])
+@api()
+def mission_events(request, mission_id):
+    mission = get_mission(request, mission_id)
+    return JsonResponse({"events": [{"type": e.type, "actor": e.actor.membership.display_name, "occurred_at": iso(e.occurred_at),
+                                     "reason": e.payload.get("reason", "")}
+                                    for e in mission.events.select_related("actor__membership")]})
+
+
+# --------------------------------------------------------------------------- API: testes (questionários)
+
+@require_POST
+@api(roles=[CEO])
+def training_create(request):
+    data = body(request)
+    title = text_field(data, "title", 160)
     try:
-        data=body(request)
-        action=data.get("action")
-        if action=="status":
-            d=e.demands.get(pk=data.get("id"))
-            status=data.get("status")
-            if status not in ("pending","doing","done"):
-                return error("Status inválido.")
-            d.status=status
-            d.save(update_fields=["status"])
-        elif action=="quiz":
-            with transaction.atomic():
-                t=e.trainings.get(pk=data.get("id"))
-                if t.completed_at:
-                    return error("Treinamento já respondido.",409)
-                answers=data.get("answers")
-                if not isinstance(answers,list) or len(answers)!=len(t.questions) or any(type(a) is not int or not 0<=a<len(q["options"]) for a,q in zip(answers,t.questions)):
-                    return error("Responda a todas as perguntas.")
-                t.answers=answers
-                t.score=round(100*sum(a==q["correct"] for a,q in zip(answers,t.questions))/len(t.questions))
-                t.completed_at=timezone.now()
-                t.save(update_fields=["answers","score","completed_at"])
-        elif action=="record":
-            if data.get("approved") is not True:
-                return error("Confirme a revisão e autorização antes de enviar.")
-            transcript=string(data,"transcript",6000)
-            # Basic masking is not legal compliance or a professional-content classifier.
-            transcript=re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b","[e-mail removido]",transcript)
-            transcript=re.sub(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b","[CPF removido]",transcript)
-            Recording.objects.create(employee=e,transcript=transcript)
-        else:
-            return error("Operação desconhecida.")
-        return JsonResponse(device_state(e))
-    except (Demand.DoesNotExist,Training.DoesNotExist):
-        return error("Item não encontrado neste relógio.",404)
-    except (ValueError,TypeError) as exc:
-        return error(exc)
-
-@require_http_methods(["POST"])
-def chat(request,code):
-    e=Employee.objects.filter(code=code.upper()).first()
-    if not e:
-        return error("Relógio não vinculado.",404)
-    try:
-        question=string(body(request),"question",1000)
-        return JsonResponse(assistant_reply(question,e,Knowledge.objects.values("title","content"),e.demands.values("title","instructions","status"),e.trainings.values("title")))
+        questions = validate_questions(data.get("questions"))
     except ValueError as exc:
-        return error(exc)
+        raise ApiError(str(exc))
+    target = data.get("assignee_id")
+    members = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE).select_related("user")
+    if target != "all":
+        members = members.filter(user_id=target)
+    members = list(members)
+    if not members:
+        deny(request, "training_assignee_not_in_tenant", str(target))
+        raise ApiError("Selecione um funcionário desta empresa.")
+    created = [Training.objects.create(tenant=request.tenant, creator=request.user, assignee=m.user, title=title, questions=questions)
+               for m in members]
+    return JsonResponse({"created": len(created)}, status=201)
+
+
+@require_POST
+@api(roles=[EMPLOYEE])
+def training_answer(request, training_id):
+    with transaction.atomic():
+        t = Training.objects.select_for_update().filter(pk=training_id, tenant=request.tenant, assignee=request.user).first()
+        if not t:
+            deny(request, "training_not_in_scope", str(training_id))
+            raise ApiError("Teste não encontrado.", 404)
+        if t.completed_at:
+            raise ApiError("Este teste já foi respondido.", 409)
+        answers = body(request).get("answers")
+        if (not isinstance(answers, list) or len(answers) != len(t.questions)
+                or any(type(a) is not int or not 0 <= a < len(q["options"]) for a, q in zip(answers, t.questions))):
+            raise ApiError("Responda todas as perguntas.")
+        right = sum(a == q["correct"] for a, q in zip(answers, t.questions))
+        t.answers = answers
+        t.score = round(100 * right / len(t.questions))
+        t.completed_at = timezone.now()
+        t.save(update_fields=["answers", "score", "completed_at"])
+    # Depois de responder, o funcionário pode ver o gabarito para aprender.
+    review = [{"prompt": q["prompt"], "chosen": a, "correct": q["correct"], "options": q["options"]} for a, q in zip(answers, t.questions)]
+    return JsonResponse({"score": t.score, "right": right, "total": len(t.questions), "review": review})
+
+
+@require_POST
+@api(roles=[CEO])
+def training_delete(request, training_id):
+    deleted, _ = Training.objects.filter(pk=training_id, tenant=request.tenant).delete()
+    if not deleted:
+        deny(request, "training_not_in_scope", str(training_id))
+        raise ApiError("Teste não encontrado.", 404)
+    return JsonResponse({"ok": True})
+
+
+# --------------------------------------------------------------------------- API: gravações
+
+@require_POST
+@api(roles=[EMPLOYEE])
+def recording_create(request):
+    if request.POST.get("confirmed") != "true":
+        raise ApiError("Revise e confirme a gravação antes de enviar.")
+    transcript = request.POST.get("transcript", "").strip()[:8000]
+    audio = request.FILES.get("audio")
+    if not audio and not transcript:
+        raise ApiError("A gravação está vazia.")
+    mime = ""
+    if audio:
+        mime = (audio.content_type or "").split(";")[0].strip()
+        if not mime.startswith("audio/"):
+            raise ApiError("Arquivo de áudio inválido.")
+        if audio.size > settings.MAX_RECORDING_BYTES:
+            raise ApiError("Gravação muito longa para esta fase (máx. 15 MB).")
+    try:
+        duration = max(0, min(int(request.POST.get("duration_s", "0")), 6 * 3600))
+    except ValueError:
+        duration = 0
+    rec = Recording(tenant=request.tenant, user=request.user, transcript=transcript, duration_s=duration, mime=mime)
+    if audio:
+        ext = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime, "webm")
+        rec.audio.save(f"gravacao.{ext}", audio, save=False)
+    rec.save()
+    return JsonResponse({"recording": recording_data(rec)}, status=201)
+
+
+def scoped_recording(request, recording_id):
+    qs = Recording.objects.filter(pk=recording_id, tenant=request.tenant).select_related("user__membership")
+    if request.member.role == EMPLOYEE:
+        qs = qs.filter(user=request.user)
+    rec = qs.first()
+    if not rec:
+        deny(request, "recording_not_in_scope", str(recording_id))
+        raise ApiError("Gravação não encontrada.", 404)
+    return rec
+
+
+@require_http_methods(["GET"])
+@api()
+def recording_audio(request, recording_id):
+    rec = scoped_recording(request, recording_id)
+    if not rec.audio:
+        raise ApiError("Esta gravação não tem áudio.", 404)
+    return FileResponse(rec.audio.open("rb"), content_type=rec.mime or "audio/webm")
+
+
+@require_POST
+@api(roles=[CEO])
+def recording_delete(request, recording_id):
+    rec = scoped_recording(request, recording_id)
+    if rec.audio:
+        try:
+            rec.audio.delete(save=False)
+        except OSError:  # Windows: arquivo ainda aberto por um player; o registro sai mesmo assim.
+            pass
+    rec.delete()
+    return JsonResponse({"ok": True})
+
+
+# --------------------------------------------------------------------------- API: conversa com o agente
+
+def my_missions_reply(request):
+    open_missions = list(missions_qs(request).filter(status__in=[Mission.SENT, Mission.ACCEPTED]).order_by("created_at"))
+    if not open_missions:
+        return "Você não tem tarefas em aberto.", {"missions": []}
+    parts = []
+    for m in open_missions[:5]:
+        due = f", até {timezone.localtime(m.due_at):%H:%M}" if m.due_at else ""
+        parts.append(f"{m.title} ({m.get_status_display().lower()}{due})")
+    return f"Você tem {len(open_missions)} tarefa(s): " + "; ".join(parts) + ".", {"missions": [str(m.id) for m in open_missions]}
+
+
+@require_POST
+@api()
+def voice(request):
+    data = body(request)
+    text = text_field(data, "text", 1000)
+    channel = "voice" if data.get("channel") == "voice" else "text"
+    mode = "demo"
+    payload = {}
+    if request.member.role == CEO:
+        intent = manager_intent(text)
+        if intent == "team_status":
+            qs = list(missions_qs(request))
+            c = {s: sum(1 for m in qs if m.status == s) for s in (Mission.SENT, Mission.ACCEPTED, Mission.REJECTED, Mission.COMPLETED)}
+            reply = (f"Equipe: {c['sent']} aguardando resposta, {c['accepted']} aceita(s) em execução, "
+                     f"{c['rejected']} recusada(s) e {c['completed']} concluída(s).")
+        else:
+            draft, mode = create_draft(text, employees_of(request.tenant))
+            payload = {"draft": draft}
+            who = draft["assignee_name"] or "responsável a definir"
+            due = f" até {timezone.localtime(datetime.fromisoformat(draft['due_at'])):%H:%M}" if draft["due_at"] else ""
+            reply = f"Rascunho: {draft['title'] or '(tarefa a definir)'}, para {who}{due}. Revise e confirme para enviar."
+    else:
+        intent = seller_intent(text)
+        if intent == "get_my_missions":
+            reply, payload = my_missions_reply(request)
+        elif intent == "get_my_tests":
+            pending = Training.objects.filter(tenant=request.tenant, assignee=request.user, completed_at__isnull=True)
+            n = pending.count()
+            reply = (f"Você tem {n} teste(s) para responder: " + "; ".join(t.title for t in pending[:5]) + ". Abra Teste no relógio."
+                     if n else "Você não tem testes pendentes.")
+        elif intent in ("accept", "complete"):
+            wanted = Mission.SENT if intent == "accept" else Mission.ACCEPTED
+            target = missions_qs(request).filter(status=wanted).order_by("created_at").first()
+            if target:
+                verb = "aceitar" if intent == "accept" else "concluir"
+                reply = f"Toque em {verb.capitalize()} para {verb} a tarefa: {target.title}."
+                payload = {"suggested_action": intent, "mission_id": str(target.id)}
+            else:
+                reply = "Não há tarefa nova para aceitar." if intent == "accept" else "Não há tarefa aceita para concluir."
+        else:
+            reply, payload, intent = lookup_catalog(text, request.tenant, CatalogItem.objects.filter(tenant=request.tenant))
+    log = VoiceLog.objects.create(tenant=request.tenant, user=request.user, channel=channel, transcript=text, intent=intent,
+                                  reply=reply, mode=mode)
+    return JsonResponse({"log_id": log.id, "intent": intent, "reply": reply, "mode": mode, **payload})
+
+
+@require_POST
+@api()
+def voice_feedback(request, log_id):
+    log = VoiceLog.objects.filter(pk=log_id, tenant=request.tenant, user=request.user).first()
+    if not log:
+        deny(request, "voice_log_not_in_scope", str(log_id))
+        raise ApiError("Registro não encontrado.", 404)
+    correct = body(request).get("correct")
+    if not isinstance(correct, bool):
+        raise ApiError("Informe se o comando foi entendido.")
+    log.correct = correct
+    log.save(update_fields=["correct"])
+    return JsonResponse({"ok": True})
+
+
+# --------------------------------------------------------------------------- API: produtos (catálogo) e evidências
+
+@require_http_methods(["GET", "POST"])
+@api()
+def catalog(request):
+    if request.method == "GET":
+        return JsonResponse({"items": [catalog_data(i) for i in CatalogItem.objects.filter(tenant=request.tenant)]})
+    if request.member.role != CEO:
+        deny(request, "role_denied", "catalog_create por funcionario")
+        raise ApiError("Seu perfil não permite esta ação.", 403)
+    data = body(request)
+    sku = text_field(data, "sku", 40).upper()
+    price = data.get("price")
+    price_cents = None
+    if price not in (None, ""):
+        try:
+            price_cents = round(float(str(price).replace("R$", "").replace(".", "").replace(",", ".").strip()) * 100) \
+                if "," in str(price) else round(float(price) * 100)
+        except (TypeError, ValueError):
+            raise ApiError("Preço inválido. Use, por exemplo, 52,90.")
+        if price_cents < 0:
+            raise ApiError("Preço inválido.")
+    if CatalogItem.objects.filter(tenant=request.tenant, sku=sku).exists():
+        raise ApiError("Já existe um produto com esse SKU.", 409)
+    item = CatalogItem.objects.create(
+        tenant=request.tenant, sku=sku, name=text_field(data, "name", 160), description=text_field(data, "description", 2000),
+        application=text_field(data, "application", 2000, required=False), unit=text_field(data, "unit", 20, required=False),
+        price_cents=price_cents, source=f"Cadastro do CEO ({request.member.display_name})", version="v1",
+        reviewed_at=timezone.localdate(),
+    )
+    return JsonResponse({"item": catalog_data(item)}, status=201)
+
+
+@require_POST
+@api(roles=[CEO])
+def catalog_delete(request, sku):
+    deleted, _ = CatalogItem.objects.filter(tenant=request.tenant, sku=sku).delete()
+    if not deleted:
+        raise ApiError("Produto não encontrado.", 404)
+    return JsonResponse({"ok": True})
+
+
+@require_http_methods(["GET"])
+@api(roles=[CEO])
+def export_csv(request):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="prontifa-evidencias-{request.tenant.slug}.csv"'
+    response.write("﻿")
+    writer = csv.writer(response, delimiter=";")
+    writer.writerow(["tarefa", "titulo", "responsavel", "origem", "status", "prazo", "enviada", "aceita", "recusada",
+                     "motivo_recusa", "concluida", "verificada", "cancelada", "envio_ate_resposta_s", "aceite_ate_conclusao_s"])
+
+    def secs(a, b):
+        return round((b - a).total_seconds()) if a and b else ""
+
+    for m in missions_qs(request).order_by("created_at"):
+        writer.writerow([m.id, m.title, m.assignee.membership.display_name, m.source, m.get_status_display(), iso(m.due_at) or "",
+                         iso(m.created_at), iso(m.accepted_at) or "", iso(m.rejected_at) or "", m.reject_reason,
+                         iso(m.completed_at) or "", iso(m.verified_at) or "", iso(m.cancelled_at) or "",
+                         secs(m.created_at, m.accepted_at or m.rejected_at), secs(m.accepted_at, m.completed_at)])
+    return response

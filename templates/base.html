@@ -1,0 +1,29 @@
+{% load static %}<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071820">
+  <title>{% block title %}Prontifa{% endblock %} · Prontifa</title>
+  <link rel="manifest" href="{% static 'manifest.json' %}">
+  <link rel="icon" href="{% static 'icon.svg' %}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'app.css' %}">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% block body %}{% endblock %}
+<script>
+  // O Django troca o token CSRF a cada login. Se outra aba entrou com outra conta, o token impresso
+  // neste HTML fica velho; antes de enviar, usamos o token atual do cookie.
+  document.addEventListener("submit", (e) => {
+    const field = e.target.querySelector("input[name=csrfmiddlewaretoken]");
+    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    if (field && match) field.value = decodeURIComponent(match[1]);
+  }, true);
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

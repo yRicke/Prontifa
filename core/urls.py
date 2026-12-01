@@ -1,10 +1,30 @@
 from django.urls import path
+from django.views.generic import RedirectView
+
 from . import views
 
 urlpatterns = [
-    path("", views.dashboard, name="dashboard"),
-    path("watch/", views.watch, name="watch"),
-    path("api/manager/", views.manager),
-    path("api/watch/<str:code>/", views.device),
-    path("api/watch/<str:code>/chat/", views.chat),
+    path("", views.home, name="home"),
+    path("entrar/", views.login_view, name="login"),
+    path("sair/", views.logout_view, name="logout"),
+    path("painel/", views.panel, name="panel"),
+    # Funcionário: só o relógio. CEO: o mesmo relógio em modo espelho (?funcionario=<id>).
+    path("relogio/", views.watch, name="watch"),
+    path("app/", RedirectView.as_view(url="/relogio/")),
+    path("watch/", RedirectView.as_view(url="/relogio/")),
+    path("api/state/", views.state),
+    path("api/missions/", views.mission_create),
+    path("api/missions/<uuid:mission_id>/events/", views.mission_events),
+    path("api/missions/<uuid:mission_id>/<str:action>/", views.mission_action),
+    path("api/trainings/", views.training_create),
+    path("api/trainings/<uuid:training_id>/answer/", views.training_answer),
+    path("api/trainings/<uuid:training_id>/delete/", views.training_delete),
+    path("api/recordings/", views.recording_create),
+    path("api/recordings/<uuid:recording_id>/audio/", views.recording_audio),
+    path("api/recordings/<uuid:recording_id>/delete/", views.recording_delete),
+    path("api/voice/", views.voice),
+    path("api/voice/<int:log_id>/feedback/", views.voice_feedback),
+    path("api/catalog/", views.catalog),
+    path("api/catalog/<str:sku>/delete/", views.catalog_delete),
+    path("api/export.csv", views.export_csv),
 ]

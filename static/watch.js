@@ -1,56 +1,395 @@
-let code=(new URLSearchParams(location.search).get("code")||"AXB123").toUpperCase();
-if(!/^[A-Z0-9]{6}$/.test(code))code="AXB123";
-let state={employee:null,demands:[],trainings:[]},active="home",signature="",recognition=null,listening=false,quiz=null,quizAnswers=[],questionIndex=0;
-const url=()=>"/api/watch/"+encodeURIComponent(code)+"/";
-const screen=$("#watch-body");
-$("#outer-code").textContent=code;
-const notice=(message,error=false)=>{$("#watch-notice").textContent=message;$("#watch-notice").className=message?(error?"watch-error":"watch-success"):"";};
-function tick(){$("#clock").textContent=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});}
-tick();setInterval(tick,10000);
-$("#change-code").onsubmit=e=>{e.preventDefault();location.href="/watch/?code="+encodeURIComponent(formData(e.currentTarget).code.toUpperCase());};
-function header(title){return '<div class="app-header"><button class="back" data-view="home" aria-label="Voltar">‹</button><strong>'+esc(title)+'</strong></div>';}
-function home(){
-    if(!state.employee){screen.innerHTML='<div class="pair-screen"><span class="watch-logo">P</span><small>PRONTIFA OS</small><h2>Vamos conectar.</h2><p>Informe este código ao gestor:</p><strong class="pair-code">'+esc(code)+'</strong><p><span class="pulse"></span> Aguardando vínculo</p></div>';return;}
-    const open=state.demands.filter(d=>d.status!=="done").length,pending=state.trainings.filter(t=>!t.completed).length;
-    screen.innerHTML='<div class="watch-greeting"><small>SEU WORKSPACE</small><h2>Olá, '+esc(state.employee.name.split(" ")[0])+'!</h2><span>'+esc(state.employee.role||"Funcionário")+'</span></div><div class="app-grid"><button data-view="record" class="app-tile"><span class="app-icon record-icon">●</span>Gravador</button><button data-view="demands" class="app-tile"><span class="app-icon demand-icon">☷'+(open?'<i>'+open+'</i>':'')+'</span>Demandas</button><button data-view="chat" class="app-tile"><span class="app-icon chat-icon">✦</span>Chat</button><button data-view="trainings" class="app-tile"><span class="app-icon training-icon">▤'+(pending?'<i>'+pending+'</i>':'')+'</span>Treinamentos</button></div>';
+/* Relógio Prontifa: Tarefas · Conversar (agente) · Teste · Gravar.
+   Funcionário usa; CEO abre em modo espelho (somente leitura). O estado no servidor é a fonte de verdade. */
+"use strict";
+
+const MIRROR = window.PRONTIFA.mirror;
+let data = { missions: [], trainings: [] };
+let lastSnapshot = "";
+let knownTasks = null;
+let currentTask = null;
+let screen = "home";
+
+/* ---------- navegação entre telas ---------- */
+function go(name) {
+  screen = name;
+  $$(".screen").forEach((s) => s.classList.toggle("active", s.dataset.screen === name));
+  $("#face").scrollTop = 0;
+  if (name === "tasks") renderTasks();
+  if (name === "tests") renderTests();
+  if (name === "task") renderTask();
+  if (name === "reject") { $("#reason").value = ""; syncRejectBtn(); }
 }
-function demands(){screen.innerHTML=header("Demandas")+(state.demands.map(d=>'<article class="watch-card"><small>'+esc(statusText[d.status])+'</small><strong>'+esc(d.title)+'</strong><p>'+esc(d.instructions)+'</p>'+(d.due_date?'<small>Prazo: '+esc(d.due_date)+'</small>':'')+(d.status!=="done"?'<button class="watch-button" data-status="'+(d.status==="pending"?"doing":"done")+'" data-id="'+d.id+'">'+(d.status==="pending"?"Iniciar":"Concluir")+'</button>':'<span class="done-text">✓ Concluída</span>')+'</article>').join("")||empty("Nenhuma demanda."));}
-function trainings(){screen.innerHTML=header("Treinamentos")+(state.trainings.map(t=>'<article class="watch-card"><small>'+t.questions.length+' pergunta(s)</small><strong>'+esc(t.title)+'</strong>'+(t.completed?'<span class="done-text">✓ Nota: '+t.score+'%</span>':'<button class="watch-button" data-quiz="'+t.id+'">Iniciar quiz</button>')+'</article>').join("")||empty("Nenhum treinamento."));}
-function renderQuiz(){
-    const q=quiz.questions[questionIndex];screen.innerHTML=header("Quiz")+'<div class="quiz-progress"><span style="width:'+((questionIndex+1)/quiz.questions.length*100)+'%"></span></div><small class="quiz-count">PERGUNTA '+(questionIndex+1)+' / '+quiz.questions.length+'</small><h3 class="quiz-prompt">'+esc(q.prompt)+'</h3><div class="answers">'+q.options.map((o,i)=>'<button data-answer="'+i+'"><span>'+String.fromCharCode(65+i)+'</span>'+esc(o)+'</button>').join("")+'</div>';
-}
-function chat(){screen.innerHTML=header("Assistente")+'<div id="messages" class="messages"><p class="bubble bot">Olá! Posso ajudar com demandas, treinamentos e procedimentos da empresa.</p></div><form id="chat-form"><input name="question" required maxlength="1000" placeholder="Sua dúvida..."><button aria-label="Enviar" class="watch-button">↑</button></form>';
-    $("#chat-form").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,question=formData(f).question,btn=f.querySelector("button");const messages=$("#messages");const append=(s,c)=>{const p=document.createElement("p");p.className="bubble "+c;p.textContent=s;messages.append(p);screen.scrollTop=screen.scrollHeight;};append(question,"user");f.reset();btn.disabled=true;try{const r=await api(url()+"chat/",{question});if(active==="chat")append(r.reply+(r.mode==="demo"?" [Modo demo]":""),"bot");}catch(err){if(active==="chat")append(err.message,"bot");}finally{btn.disabled=false;}};
-}
-function stopSpeech(){if(recognition){recognition.onresult=null;recognition.onend=null;recognition.onerror=null;try{recognition.stop();}catch{}recognition=null;}listening=false;}
-function record(){
-    screen.innerHTML=header("Gravador")+'<div class="record-view"><div class="record-circle">●</div><p>Capture apenas um trecho profissional autorizado.</p><label class="consent"><input type="checkbox" id="permission"> Tenho autorização de todos os envolvidos.</label><button id="record-toggle" class="watch-button" disabled>Iniciar transcrição</button><small id="speech-state">Microfone desligado</small><label>Revise e remova dados pessoais antes de enviar.<textarea id="transcript" maxlength="6000" placeholder="Transcrição ou nota profissional..."></textarea></label><label class="consent"><input type="checkbox" id="approved"> Revisei e autorizo este texto.</label><button id="send-record" class="watch-button" disabled>Enviar registro</button><small>O áudio bruto não é armazenado pelo Prontifa. Use apenas dados fictícios.</small></div>';
-    const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-    const toggle=$("#record-toggle"),status=$("#speech-state");
-    if(!Speech){status.textContent="Voz indisponível neste navegador. Digite a nota.";}
-    function controls(){toggle.disabled=!Speech||!$("#permission").checked;$("#send-record").disabled=listening||!$("#permission").checked||!$("#approved").checked||!$("#transcript").value.trim();}
-    $("#permission").onchange=()=>{if(!$("#permission").checked&&listening){stopSpeech();toggle.textContent="Iniciar transcrição";status.textContent="Microfone desligado";}controls();};$("#approved").onchange=controls;$("#transcript").oninput=()=>{$("#approved").checked=false;controls();};
-    toggle.onclick=()=>{if(listening){stopSpeech();toggle.textContent="Iniciar transcrição";status.textContent="Microfone desligado";controls();return;}
-        if(!Speech||!$("#permission").checked)return;
-        recognition=new Speech();recognition.lang="pt-BR";recognition.continuous=true;recognition.interimResults=false;
-        recognition.onresult=e=>{if(active!=="record")return;let text=$("#transcript").value;for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)text+=" "+e.results[i][0].transcript;$("#transcript").value=text.trim().slice(0,6000);$("#approved").checked=false;controls();};
-        recognition.onend=()=>{listening=false;recognition=null;toggle.textContent="Iniciar transcrição";status.textContent="Microfone desligado";controls();};
-        recognition.onerror=e=>{status.textContent="Erro de voz: "+e.error;};
-        try{recognition.start();listening=true;toggle.textContent="Parar transcrição";status.textContent="● Capturando voz";$("#approved").checked=false;controls();}catch(err){notice(err.message,true);}
-    };
-    $("#send-record").onclick=async()=>{const btn=$("#send-record");btn.disabled=true;try{await api(url(),{action:"record",transcript:$("#transcript").value,approved:$("#approved").checked&&$("#permission").checked&&!listening});record();notice("Registro enviado.");}catch(err){notice(err.message,true);controls();}};
-}
-function show(view){if(active==="record")stopSpeech();active=state.employee?view:"home";notice("");screen.scrollTop=0;({home,demands,trainings,chat,record,quiz:renderQuiz}[active]||home)();}
-function apply(next){const json=JSON.stringify(next);if(json===signature)return;const wasPaired=!!state.employee;state=next;signature=json;$("#connection").innerHTML='<i class="online-dot"></i> '+(state.employee?"Vinculado":"Aguardando vínculo");if(!state.employee||!wasPaired){show("home");return;}if(["home","demands","trainings"].includes(active))({home,demands,trainings}[active])();}
-async function refresh(){try{apply(await api(url()));}catch(e){$("#connection").textContent="Servidor indisponível";if(!signature)notice(e.message,true);}}
-$("#watch-home").onclick=()=>show("home");
-screen.addEventListener("click",async e=>{
-    const btn=e.target.closest("button");if(!btn)return;
-    if(btn.dataset.view){show(btn.dataset.view);return;}
-    if(btn.dataset.status){btn.disabled=true;try{apply(await api(url(),{action:"status",id:Number(btn.dataset.id),status:btn.dataset.status}));notice("Demanda atualizada.");}catch(err){notice(err.message,true);btn.disabled=false;}return;}
-    if(btn.dataset.quiz){quiz=state.trainings.find(t=>t.id===Number(btn.dataset.quiz));quizAnswers=[];questionIndex=0;show("quiz");return;}
-    if(btn.dataset.answer!==undefined&&active==="quiz"){quizAnswers[questionIndex]=Number(btn.dataset.answer);if(questionIndex+1<quiz.questions.length){questionIndex++;renderQuiz();return;}$$("[data-answer]").forEach(b=>b.disabled=true);try{apply(await api(url(),{action:"quiz",id:quiz.id,answers:quizAnswers}));const result=state.trainings.find(t=>t.id===quiz.id);active="result";screen.innerHTML=header("Resultado")+'<div class="result"><span>✓</span><strong>'+result.score+'%</strong><p>Treinamento concluído!</p><button class="watch-button" data-view="trainings">Voltar</button></div>';}catch(err){notice(err.message,true);$$("[data-answer]").forEach(b=>b.disabled=false);}}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-go]");
+  if (b) go(b.dataset.go);
 });
-window.addEventListener("pagehide",stopSpeech);
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&listening){stopSpeech();if(active==="record")record();}});
-home();refresh();setInterval(refresh,2000);
+
+function mirrorBlock() {
+  toast("Visualização do CEO: só o funcionário responde no relógio dele.", true);
+  return true;
+}
+
+/* ---------- relógio ---------- */
+function tick() {
+  const now = new Date();
+  const t = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  $("#clock").textContent = t;
+  $$(".mini-clock").forEach((el) => (el.textContent = t));
+  $("#date").textContent = now.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "short" });
+}
+tick();
+setInterval(tick, 10000);
+
+/* ---------- estado ---------- */
+function stateUrl() {
+  return MIRROR ? `/api/state/?as=${encodeURIComponent($("#mirror-select").value)}` : "/api/state/";
+}
+
+async function refresh() {
+  try {
+    const next = await api(stateUrl());
+    setConn(true);
+    const sent = next.missions.filter((m) => m.status === "sent");
+    if (knownTasks) {
+      const fresh = sent.filter((m) => !knownTasks.has(m.id));
+      if (fresh.length) notifyNew(fresh[0]);
+    }
+    knownTasks = new Set([...(knownTasks || []), ...sent.map((m) => m.id)]);
+    const snapshot = JSON.stringify({ m: next.missions, t: next.trainings });
+    if (snapshot === lastSnapshot) return;
+    lastSnapshot = snapshot;
+    data = next;
+    renderHome();
+    if (screen === "tasks") renderTasks();
+    if (screen === "task") renderTask();
+    if (screen === "tests") renderTests();
+  } catch (e) {
+    setConn(false);
+    throw e;
+  }
+}
+
+function setConn(ok) {
+  $("#conn").classList.toggle("off", !ok);
+  $("#conn span").textContent = ok ? "Conectado" : "Sem conexão";
+}
+
+function notifyNew(m) {
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  const c = $("#case");
+  c.classList.remove("buzz");
+  void c.offsetWidth;
+  c.classList.add("buzz");
+  if (!MIRROR) Speech.say(`Nova tarefa: ${m.title}.`);
+}
+
+const pendingTasks = () => data.missions.filter((m) => m.status === "sent");
+const openTasks = () => data.missions.filter((m) => ["sent", "accepted"].includes(m.status));
+const pendingTests = () => data.trainings.filter((t) => !t.completed_at);
+
+function renderHome() {
+  const p = pendingTasks().length;
+  const t = pendingTests().length;
+  const bt = $("#badge-tasks");
+  bt.textContent = p;
+  bt.classList.toggle("hidden", !p);
+  const bq = $("#badge-tests");
+  bq.textContent = t;
+  bq.classList.toggle("hidden", !t);
+  const pill = $("#alert-pill");
+  pill.classList.toggle("hidden", !p);
+  pill.textContent = p === 1 ? "1 tarefa nova · toque para ver" : `${p} tarefas novas · toque para ver`;
+}
+
+/* ---------- tarefas ---------- */
+function statusChip(m) {
+  const late = isLate(m) ? '<span class="chip late">Atrasada</span>' : "";
+  return `<span class="chip ${m.status}">${esc(m.status_label)}</span>${late}`;
+}
+
+function renderTasks() {
+  const order = { sent: 0, accepted: 1, rejected: 2, completed: 3 };
+  const items = data.missions.slice().sort((a, b) => order[a.status] - order[b.status] || new Date(b.created_at) - new Date(a.created_at));
+  $("#task-list").innerHTML = items.length ? items.map((m) => `
+    <button class="item ${m.status === "sent" ? "new" : ""}" data-task="${m.id}">
+      <b>${esc(m.title)}</b>
+      <span class="meta">${statusChip(m)}${m.due_at ? `<span>até ${dayTime(m.due_at)}</span>` : ""}</span>
+    </button>`).join("") : '<p class="empty-w">Nenhuma tarefa. Quando o CEO enviar, ela aparece aqui.</p>';
+}
+$("#task-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-task]");
+  if (!b) return;
+  currentTask = b.dataset.task;
+  go("task");
+});
+
+function renderTask() {
+  const m = data.missions.find((x) => x.id === currentTask);
+  const box = $("#task-detail");
+  if (!m) { box.innerHTML = '<p class="empty-w">Tarefa não disponível.</p>'; return; }
+  let actions = "";
+  if (m.status === "sent") {
+    actions = `<button class="w-btn" data-act="accept">Aceitar</button><button class="w-btn ghost danger-text" data-go="reject">Recusar</button>`;
+  } else if (m.status === "accepted") {
+    actions = `<button class="w-btn" data-act="complete">Concluir</button>`;
+  } else if (m.status === "rejected") {
+    actions = `<p class="note">Você recusou: “${esc(m.reject_reason)}”. O CEO já foi avisado.</p>`;
+  } else if (m.status === "completed") {
+    actions = `<p class="note">Concluída ${dayTime(m.completed_at)}${m.verified_at ? " · verificada pelo CEO" : ""}.</p>`;
+  }
+  box.innerHTML = `
+    <span class="kicker">De ${esc(m.creator_name)}</span>
+    <h3>${esc(m.title)}</h3>
+    <div class="meta">${statusChip(m)}${m.due_at ? `<span>até ${dayTime(m.due_at)}</span>` : ""}</div>
+    ${m.description ? `<p class="desc">${esc(m.description)}</p>` : ""}
+    <div class="actions">${actions}</div>`;
+}
+
+async function taskAction(action, extra = {}) {
+  if (MIRROR) return mirrorBlock();
+  try {
+    const res = await api(`/api/missions/${currentTask}/${action}/`, { method: "POST", body: extra });
+    data.missions = data.missions.map((m) => (m.id === res.mission.id ? res.mission : m));
+    lastSnapshot = "";
+    const msg = { accept: "Tarefa aceita.", complete: "Tarefa concluída.", reject: "Recusa enviada ao CEO." }[action];
+    toast(msg);
+    Speech.say(msg);
+    if (navigator.vibrate) navigator.vibrate(60);
+    renderHome();
+    go(action === "reject" ? "tasks" : "task");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+$("#task-detail").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b) taskAction(b.dataset.act);
+});
+
+/* Recusar exige motivo */
+function syncRejectBtn() { $("#reject-send").disabled = $("#reason").value.trim().length < 3; }
+$("#reason").addEventListener("input", syncRejectBtn);
+$("#reason-chips").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  $("#reason").value = b.textContent;
+  syncRejectBtn();
+});
+$("#reject-send").addEventListener("click", () => taskAction("reject", { reason: $("#reason").value.trim() }));
+const reasonHint = document.createElement("p");
+reasonHint.className = "hint";
+$('[data-screen="reject"]').appendChild(reasonHint);
+setupPTT({ button: $("#reason-mic"), hint: reasonHint, idleHint: "", fallbackInput: $("#reason"),
+  onFinal: (text) => { $("#reason").value = ($("#reason").value + " " + text).trim(); syncRejectBtn(); } });
+
+/* ---------- conversar com o agente ---------- */
+function addMsg(text, who) {
+  const el = document.createElement("div");
+  el.className = `msg ${who}`;
+  el.textContent = text;
+  $("#chat").appendChild(el);
+  el.scrollIntoView({ block: "end" });
+  return el;
+}
+
+async function ask(text, channel) {
+  if (MIRROR) return mirrorBlock();
+  addMsg(text, "me");
+  const wait = addMsg("…", "bot");
+  try {
+    const res = await api("/api/voice/", { method: "POST", body: { text, channel } });
+    wait.textContent = res.reply;
+    if (res.suggested_action && res.mission_id) {
+      const b = document.createElement("button");
+      b.className = "w-btn";
+      b.textContent = res.suggested_action === "accept" ? "Abrir tarefa" : "Abrir tarefa";
+      b.addEventListener("click", () => { currentTask = res.mission_id; go("task"); });
+      wait.appendChild(b);
+    }
+    wait.appendChild(feedbackControls(res.log_id));
+    Speech.say(res.reply);
+  } catch (err) {
+    wait.textContent = err.message;
+  }
+  wait.scrollIntoView({ block: "end" });
+}
+
+$("#chat-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("#chat-input").value.trim();
+  if (!text) return;
+  $("#chat-input").value = "";
+  ask(text, "text");
+});
+setupPTT({ button: $("#chat-mic"), hint: $("#chat-hint"), idleHint: "Segure o microfone para falar", fallbackInput: $("#chat-input"),
+  onFinal: (text) => ask(text, "voice") });
+
+/* ---------- teste (questionário) ---------- */
+let quiz = null;
+
+function renderTests() {
+  const items = data.trainings.slice().sort((a, b) => (a.completed_at ? 1 : 0) - (b.completed_at ? 1 : 0));
+  $("#test-list").innerHTML = items.length ? items.map((t) => `
+    <button class="item ${t.completed_at ? "" : "new"}" data-test="${t.id}" ${t.completed_at ? "disabled" : ""}>
+      <b>${esc(t.title)}</b>
+      <span class="meta">${t.completed_at ? `<span class="chip completed">Nota ${t.score}%</span>` : `<span class="chip sent">${t.questions.length} pergunta(s)</span>`}</span>
+    </button>`).join("") : '<p class="empty-w">Nenhum teste agora. O CEO envia testes sobre a sua função.</p>';
+}
+$("#test-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-test]");
+  if (!b) return;
+  if (MIRROR) return mirrorBlock();
+  const t = data.trainings.find((x) => x.id === b.dataset.test);
+  quiz = { t, i: 0, answers: [] };
+  go("quiz");
+  renderQuiz();
+});
+
+function renderQuiz() {
+  const { t, i } = quiz;
+  const q = t.questions[i];
+  $("#quiz-step").textContent = `${i + 1}/${t.questions.length}`;
+  $("#quiz-body").innerHTML = `<p class="q-title">${esc(t.title)}</p><h3>${esc(q.prompt)}</h3>
+    <div class="options">${q.options.map((o, k) => `<button class="opt" data-opt="${k}">${esc(o)}</button>`).join("")}</div>`;
+}
+
+$("#quiz-body").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-opt]");
+  if (b && quiz) {
+    quiz.answers.push(Number(b.dataset.opt));
+    quiz.i += 1;
+    if (quiz.i < quiz.t.questions.length) return renderQuiz();
+    $("#quiz-body").innerHTML = '<p class="hint">Calculando…</p>';
+    try {
+      const res = await api(`/api/trainings/${quiz.t.id}/answer/`, { method: "POST", body: { answers: quiz.answers } });
+      $("#quiz-step").textContent = "Resultado";
+      $("#quiz-body").innerHTML = `<div class="score ${res.score >= 70 ? "good" : "low"}">${res.score}%</div>
+        <p class="hint">${res.right} de ${res.total} corretas</p>
+        <div class="review">${res.review.map((r) => `<div class="${r.chosen === r.correct ? "ok" : "bad"}">
+          <b>${esc(r.prompt)}</b><span>${r.chosen === r.correct
+            ? `✓ ${esc(r.options[r.correct])}`
+            : `✗ Você: ${esc(r.options[r.chosen])} · Certa: ${esc(r.options[r.correct])}`}</span></div>`).join("")}</div>
+        <button class="w-btn" data-go="home">Voltar ao início</button>`;
+      Speech.say(`Você acertou ${res.right} de ${res.total}.`);
+      quiz = null;
+      lastSnapshot = "";
+      refresh().catch(() => {});
+    } catch (err) {
+      toast(err.message, true);
+      go("tests");
+    }
+  }
+});
+
+/* ---------- gravar áudio ---------- */
+let recorder = null;
+let chunks = [];
+let recStart = 0;
+let recTimer = null;
+let recBlob = null;
+let recRecognition = null;
+let recText = "";
+
+function recShow(which) {
+  ["idle", "live", "review"].forEach((k) => $(`#rec-${k}`).classList.toggle("hidden", k !== which));
+}
+
+$("#rec-start").addEventListener("click", async () => {
+  if (MIRROR) return mirrorBlock();
+  if (!navigator.mediaDevices || !window.MediaRecorder) return toast("Gravação indisponível neste navegador.", true);
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    return toast("Permita o microfone para gravar.", true);
+  }
+  Speech.stop();
+  chunks = [];
+  recText = "";
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+  recorder.onstop = () => {
+    stream.getTracks().forEach((tr) => tr.stop());
+    recBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+    $("#rec-audio").src = URL.createObjectURL(recBlob);
+    $("#rec-text").value = recText.trim();
+    recShow("review");
+  };
+  recorder.start(1000);
+  recStart = Date.now();
+  $("#rec-timer").textContent = "00:00";
+  $("#rec-live-text").textContent = "";
+  recTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - recStart) / 1000);
+    $("#rec-timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }, 500);
+  // Transcrição ao vivo, quando o navegador oferece (pode processar a voz em serviço externo).
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (Recognition) {
+    recRecognition = new Recognition();
+    recRecognition.lang = "pt-BR";
+    recRecognition.continuous = true;
+    recRecognition.interimResults = true;
+    recRecognition.onresult = (ev) => {
+      let final = "", interim = "";
+      for (const r of ev.results) (r.isFinal ? (final += r[0].transcript + " ") : (interim += r[0].transcript));
+      recText = final;
+      $("#rec-live-text").textContent = (final + interim).slice(-140);
+    };
+    recRecognition.onend = () => { if (recorder && recorder.state === "recording") try { recRecognition.start(); } catch (e) { /* */ } };
+    try { recRecognition.start(); } catch (e) { /* segue só com áudio */ }
+  }
+  if (navigator.vibrate) navigator.vibrate(40);
+  recShow("live");
+});
+
+$("#rec-stop").addEventListener("click", () => {
+  clearInterval(recTimer);
+  if (recRecognition) { const r = recRecognition; recRecognition = null; r.onend = null; try { r.stop(); } catch (e) { /* */ } }
+  if (recorder && recorder.state === "recording") recorder.stop();
+});
+
+$("#rec-discard").addEventListener("click", () => {
+  recBlob = null;
+  $("#rec-audio").removeAttribute("src");
+  recShow("idle");
+  toast("Gravação descartada.");
+});
+
+$("#rec-send").addEventListener("click", async () => {
+  const button = $("#rec-send");
+  button.disabled = true;
+  const fd = new FormData();
+  if (recBlob && recBlob.size) fd.append("audio", recBlob, "gravacao.webm");
+  fd.append("transcript", $("#rec-text").value);
+  fd.append("duration_s", String(Math.round((Date.now() - recStart) / 1000)));
+  fd.append("confirmed", "true");
+  try {
+    const r = await fetch("/api/recordings/", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRFToken": csrfToken() } });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "Falha ao enviar. Tente de novo.");
+    recBlob = null;
+    recShow("idle");
+    toast("Gravação enviada ao CEO.");
+    go("home");
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* ---------- modo espelho (CEO) ---------- */
+if (MIRROR) {
+  $("#mirror-select").addEventListener("change", () => {
+    const url = new URL(location.href);
+    url.searchParams.set("funcionario", $("#mirror-select").value);
+    history.replaceState(null, "", url);
+    knownTasks = null;
+    lastSnapshot = "";
+    go("home");
+    refresh().catch(() => {});
+  });
+}
+
+poll(refresh, 2500);

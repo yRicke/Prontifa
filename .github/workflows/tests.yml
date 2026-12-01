@@ -14,4 +14,4 @@ jobs:
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
-      - run: node --check static/common.js && node --check static/dashboard.js && node --check static/watch.js
+      - run: node --check static/common.js && node --check static/panel.js && node --check static/watch.js
