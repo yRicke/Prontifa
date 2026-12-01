@@ -15,8 +15,8 @@
   </section>
   <section class="login-card">
     <div>
-      <h2 style="font-size:24px">Entrar</h2>
-      <p class="sub" style="color:var(--muted-ink);margin-top:6px">Use uma conta de teste. O acesso é validado por empresa e perfil.</p>
+      <h2 style="font-size:24px">Entrar como CEO</h2>
+      <p class="sub" style="color:var(--muted-ink);margin-top:6px">Use seu usuário e senha para abrir o painel da empresa.</p>
     </div>
     {% if error %}<div class="warn-box" role="alert">{{ error }}</div>{% endif %}
     {% if demo_setup_required %}
@@ -38,6 +38,7 @@
       </div>
     </div>
     {% endif %}
+    <a class="btn btn-ghost" href="{% url 'watch' %}">Acessar relógio do funcionário</a>
   </section>
 </main>
 {% endblock %}

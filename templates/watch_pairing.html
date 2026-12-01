@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Vincular relógio{% endblock %}
+{% block manifest %}<link rel="manifest" href="{% static 'watch-manifest.json' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'watch.css' %}">{% endblock %}
+{% block body_class %}watch-page{% endblock %}
+{% block body %}
+<header class="w-top">
+  {% include "_logo.html" with tag="Relógio" %}
+  <a class="w-link" href="{% url 'login' %}">Entrada do CEO</a>
+</header>
+<main class="w-stage">
+  <section class="watch-pairing" aria-labelledby="pairing-title">
+    <h1 id="pairing-title">Vincular relógio</h1>
+    <form method="post" action="{% url 'watch' %}">
+      {% csrf_token %}
+      <div class="field">
+        <label for="pairing-company">Código da empresa</label>
+        <input class="w-input" id="pairing-company" name="company" value="{{ company }}" maxlength="50" autocapitalize="none" spellcheck="false" placeholder="Ex. tijolao" required>
+      </div>
+      {% if error %}<p class="pairing-error" role="alert">{{ error }}</p>{% endif %}
+      <div class="pairing-suggestion">
+        <p class="fine">Código deste relógio</p>
+        <output id="watch-suggested-code" aria-label="Código deste relógio">{{ suggested_code }}</output>
+        <p class="hint">Peça ao CEO para cadastrar este código com o seu nome.</p>
+        <button class="w-btn" name="action" value="suggested" type="submit">Vincular este código</button>
+      </div>
+      <div class="field">
+        <label for="pairing-code">Já tem um código?</label>
+        <input class="w-input" id="pairing-code" name="code" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="Ex. ABC1234">
+      </div>
+      <button class="w-btn ghost" id="pairing-existing" name="action" value="existing" type="submit">Usar código existente</button>
+    </form>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.getElementById("pairing-code").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      event.target.form.requestSubmit(document.getElementById("pairing-existing"));
+    }
+  });
+</script>
+{% endblock %}

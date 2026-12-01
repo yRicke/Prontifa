@@ -45,6 +45,14 @@ class Membership(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="members")
     role = models.CharField(max_length=20, choices=ROLES)
     display_name = models.CharField(max_length=120)
+    employee_code = models.CharField(max_length=16, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "employee_code"], name="unique_employee_code_per_tenant"),
+            models.CheckConstraint(condition=models.Q(employee_code__isnull=True) | models.Q(role="funcionario"),
+                                   name="employee_code_requires_employee_role"),
+        ]
 
     def __str__(self):
         return f"{self.display_name} ({self.role} / {self.tenant.slug})"

@@ -49,6 +49,7 @@ function stateUrl() {
 }
 
 async function refresh() {
+  if (MIRROR && !$("#mirror-select").value) return;
   try {
     const next = await api(stateUrl());
     setConn(true);

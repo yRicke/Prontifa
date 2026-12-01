@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Relógio{% endblock %}
+{% block manifest %}{% if mirror %}{{ block.super }}{% else %}<link rel="manifest" href="{% static 'watch-manifest.json' %}">{% endif %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'watch.css' %}">{% endblock %}
 {% block body_class %}watch-page{% if mirror %} mirror{% endif %}{% endblock %}
 {% block body %}
@@ -12,6 +13,7 @@
       <label class="sr-only" for="mirror-select">Funcionário</label>
       <select id="mirror-select" class="w-select">
         {% for e in employees %}<option value="{{ e.id }}"{% if e.id == selected %} selected{% endif %}>{{ e.name }}</option>{% endfor %}
+        {% if not employees %}<option value="">Nenhum funcionário cadastrado</option>{% endif %}
       </select>
       <a class="w-link" href="{% url 'panel' %}">Voltar ao painel</a>
     {% else %}
@@ -131,7 +133,7 @@
 </main>
 {% endblock %}
 {% block scripts %}
-<script>window.PRONTIFA = { mirror: {{ mirror|yesno:"true,false" }}, name: "{{ member.display_name|escapejs }}" };</script>
+<script>window.PRONTIFA = { mirror: {{ mirror|yesno:"true,false" }}, name: "{{ member.display_name|escapejs }}", pairingUrl: "{{ pairing_url|default:''|escapejs }}" };</script>
 <script src="{% static 'common.js' %}"></script>
 <script src="{% static 'live.js' %}" data-enabled="{{ live_transcription|yesno:'true,false' }}"></script>
 <script src="{% static 'watch.js' %}"></script>

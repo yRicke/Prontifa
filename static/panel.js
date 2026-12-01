@@ -6,6 +6,7 @@ let lastSnapshot = "";
 let draftKey = null;     // chave de idempotência do rascunho: reenvio não duplica a tarefa
 let draftSource = "text";
 let draftOrigin = "";
+let employeeOptions;
 const seen = new Set();
 const openTimelines = new Map();
 
@@ -23,6 +24,7 @@ $$(".side nav button").forEach((b) => b.addEventListener("click", () => {
   $$(".side nav button").forEach((x) => x.classList.toggle("active", x === b));
   $$("[data-section]").forEach((s) => s.classList.toggle("hidden", s.dataset.section !== b.dataset.view));
   if (b.dataset.view === "catalog") loadCatalog();
+  if (b.dataset.view === "employees") loadEmployees().catch((err) => toast(err.message, true));
   if (b.dataset.view === "knowledge") loadKnowledge().catch((err) => toast(err.message, true));
   if (b.dataset.view === "evidence") loadReports().catch((err) => toast(err.message, true));
 }));
@@ -39,14 +41,18 @@ async function refresh() {
 
 function fillEmployeeSelects() {
   const opts = state.employees.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
-  const a = $("#d-assignee");
-  if (!a.dataset.filled) { a.innerHTML = '<option value="">Selecione…</option>' + opts; a.dataset.filled = "1"; }
-  const t = $("#t-assignee");
-  if (!t.dataset.filled) { t.innerHTML = '<option value="all">Todos os funcionários</option>' + opts; t.dataset.filled = "1"; }
-  const training = $("#training-assignee");
-  const selected = training.value;
-  training.innerHTML = '<option value="">Selecione…</option>' + opts;
-  if (state.employees.some((employee) => String(employee.id) === selected)) training.value = selected;
+  if (opts === employeeOptions) return;
+  employeeOptions = opts;
+  for (const [id, firstOption] of [
+    ["#d-assignee", '<option value="">Selecione…</option>'],
+    ["#t-assignee", '<option value="all">Todos os funcionários</option>'],
+    ["#training-assignee", '<option value="">Selecione…</option>'],
+  ]) {
+    const select = $(id);
+    const selected = select.value;
+    select.innerHTML = firstOption + opts;
+    if (Array.from(select.options).some((option) => option.value === selected)) select.value = selected;
+  }
 }
 
 function render() {
@@ -225,6 +231,57 @@ const cancelMissionVoice = setupVoiceButton({ button: $("#ptt"), hint: $("#ptt-h
     $("#command").value = text;
     return liveEnabled ? delegateVoice(text) : sendCommand(text, "voice");
   } });
+
+/* ---------- funcionários ---------- */
+async function loadEmployees() {
+  const { employees } = await api("/api/employees/");
+  $("#employee-rows").innerHTML = employees.length ? employees.map((person) => `<tr>
+    <td><b>${esc(person.name)}</b></td>
+    <td>${person.code ? `<code>${esc(person.code)}</code>` : `<form class="employee-code-form" data-employee="${person.id}">
+      <label class="sr-only" for="code-${person.id}">Código de ${esc(person.name)}</label>
+      <input class="input employee-code" id="code-${person.id}" name="code" placeholder="Sem código" pattern="[A-Za-z0-9]{6,16}" maxlength="16" required>
+      <button class="btn btn-ghost btn-sm" type="submit">Salvar código</button></form>`}</td>
+    <td><a class="btn btn-ghost btn-sm" href="/relogio/?funcionario=${person.id}">Ver relógio</a></td>
+  </tr>`).join("") : '<tr><td class="empty" colspan="3">Nenhum funcionário cadastrado.</td></tr>';
+}
+
+async function saveEmployee(form, path, body, message) {
+  const button = $("button[type=submit]", form);
+  button.disabled = true;
+  try {
+    await api(path, { method: "POST", body });
+    form.reset();
+    toast(message);
+    await Promise.all([loadEmployees(), refresh()]);
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("#employee-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveEmployee(event.currentTarget, "/api/employees/", {
+    name: $("#employee-name").value.trim(), code: $("#employee-code").value.trim(),
+  }, "Funcionário cadastrado.");
+});
+
+$("#employee-rows").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.target;
+  saveEmployee(form, `/api/employees/${form.dataset.employee}/code/`, { code: form.elements.code.value.trim() }, "Código cadastrado.");
+});
+
+$("#employee-copy-link").addEventListener("click", async () => {
+  const field = $("#employee-watch-url");
+  try {
+    await navigator.clipboard.writeText(field.value);
+    toast("Link copiado.");
+  } catch {
+    field.select();
+  }
+});
 
 /* ---------- testes ---------- */
 let trainingAttempt;

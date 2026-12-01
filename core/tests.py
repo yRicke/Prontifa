@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from .models import Membership, Mission, MissionEvent, SecurityEvent, VoiceLog
+from .models import Membership, Mission, MissionEvent, SecurityEvent, Tenant, Training, VoiceLog
 from .seed import DEMO_PASSWORD, seed
 from .services import parse_draft
 
@@ -19,13 +19,37 @@ class Base(TestCase):
     @classmethod
     def setUpTestData(cls):
         seed()
+        User = get_user_model()
+        employees = [
+            ("tijolao", "vendedor.teste", "Vendedor de Teste", "VEN1001"),
+            ("tijolao", "bruna.tijolao", "Bruna (fictícia)", "BRU1001"),
+            ("tijolao", "caio.tijolao", "Caio (fictício)", "CAI1001"),
+            ("goldko", "vendedor.goldko", "Vendedora GoldKo Teste", "GLD1001"),
+            ("agro", "vendedor.agro", "Vendedor Agro Teste", "AGR1001"),
+        ]
+        for company, username, name, code in employees:
+            tenant = Tenant.objects.get(slug=company)
+            user = User.objects.create_user(username=username)
+            Membership.objects.create(tenant=tenant, user=user, role=Membership.SELLER, display_name=name, employee_code=code)
+            if company == "tijolao":
+                Training.objects.create(tenant=tenant, assignee=user, creator=User.objects.get(username="ceo.tijolao"),
+                                        title="Exposição de argamassas (exemplo)", questions=[
+                                            {"prompt": "Qual argamassa é indicada para porcelanato?", "options": ["AC-I", "AC-III"], "correct": 1},
+                                            {"prompt": "Onde consultar o estoque?", "options": ["No catálogo", "No sistema da loja"], "correct": 1},
+                                            {"prompt": "Ao recusar uma tarefa, o que fazer?", "options": ["Recusar apenas", "Dizer o motivo"], "correct": 1},
+                                        ])
 
     def setUp(self):
         self.User = get_user_model()
 
     def client_for(self, username):
         c = Client()
-        self.assertTrue(c.login(username=username, password=DEMO_PASSWORD))
+        member = Membership.objects.select_related("tenant").get(user__username=username)
+        if member.role == Membership.MANAGER:
+            self.assertTrue(c.login(username=username, password=DEMO_PASSWORD))
+        else:
+            response = c.post("/relogio/", {"company": member.tenant.slug, "action": "existing", "code": member.employee_code})
+            self.assertRedirects(response, "/relogio/", fetch_redirect_response=False)
         return c
 
     def post(self, client, url, data=None):
@@ -80,15 +104,14 @@ class AccessTests(Base):
         Membership.objects.all().delete()
         self.assertContains(Client().get("/entrar/"), "manage.py seed_demo")
 
-    def test_demo_login_form_routes_each_profile(self):
-        for username, expected in [("ceo.tijolao", "/painel/"), ("vendedor.teste", "/relogio/")]:
-            client = Client(enforce_csrf_checks=True)
-            client.get("/entrar/")
-            response = client.post("/entrar/", {
-                "username": username, "password": DEMO_PASSWORD,
-                "csrfmiddlewaretoken": client.cookies["csrftoken"].value,
-            }, follow=True)
-            self.assertRedirects(response, expected)
+    def test_demo_login_form_routes_ceo_to_panel(self):
+        client = Client(enforce_csrf_checks=True)
+        client.get("/entrar/")
+        response = client.post("/entrar/", {
+            "username": "ceo.tijolao", "password": DEMO_PASSWORD,
+            "csrfmiddlewaretoken": client.cookies["csrftoken"].value,
+        }, follow=True)
+        self.assertRedirects(response, "/painel/")
 
     def test_seller_cannot_create_or_verify(self):
         vendedor = self.client_for("vendedor.teste")

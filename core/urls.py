@@ -13,6 +13,8 @@ urlpatterns = [
     path("app/", RedirectView.as_view(url="/relogio/")),
     path("watch/", RedirectView.as_view(url="/relogio/")),
     path("api/state/", views.state),
+    path("api/employees/", views.employees),
+    path("api/employees/<int:employee_id>/code/", views.employee_set_code),
     path("api/missions/", views.mission_create),
     path("api/missions/delegate/", views.mission_delegate),
     path("api/missions/<uuid:mission_id>/events/", views.mission_events),

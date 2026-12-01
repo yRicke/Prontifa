@@ -143,6 +143,9 @@ textarea.input { resize: vertical; min-height: 76px; line-height: 1.45; }
 .report-metrics { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
 .report-employees { margin-top: 12px; overflow: auto; }
 .training-instructions { white-space: pre-wrap; overflow-wrap: anywhere; }
+.employee-code { text-transform: uppercase; }
+.employee-code-form { display: flex; flex-wrap: wrap; gap: 6px; }
+.employee-code-form .input { width: 130px; }
 .interim { font-style: italic; color: var(--action) !important; }
 .draft { display: grid; gap: 12px; border: 2px solid var(--action); border-radius: 12px; padding: 14px; background: #f4fffc; }
 .draft-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--action-ink);

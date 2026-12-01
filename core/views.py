@@ -3,21 +3,24 @@ import json
 import os
 from datetime import datetime
 from functools import wraps
+from urllib.parse import urlencode
+from uuid import uuid4
 
 from django.conf import settings
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
-from . import ai, operations
+from . import ai, enrollment, operations
 from .models import (CatalogItem, KnowledgeDocument, Membership, Mission, MissionEvent, Recording, Report,
                      SecurityEvent, Training, VoiceLog)
-from .seed import DEMO_PASSWORD
+from .seed import DEMO_CEO_USERNAMES, DEMO_PASSWORD
 from .services import (catalog_data, create_draft, lookup_catalog, manager_intent, metrics, seller_intent,
                        validate_questions)
 
@@ -118,9 +121,13 @@ def recording_data(r):
             "transcript": r.transcript, "has_audio": bool(r.audio), "created_at": iso(r.created_at)}
 
 
+def employee_members(tenant):
+    return tenant.members.filter(role=EMPLOYEE, user__is_active=True).order_by("display_name", "user_id")
+
+
 def employees_of(tenant):
     return [{"id": m.user_id, "name": m.display_name}
-            for m in tenant.members.filter(role=EMPLOYEE, user__is_active=True).order_by("display_name")]
+            for m in employee_members(tenant)]
 
 
 def missions_qs(request):
@@ -153,13 +160,15 @@ def employee_view(tenant, user):
 
 # --------------------------------------------------------------------------- páginas
 
+@never_cache
 def login_view(request):
     if membership_of(request.user):
         return redirect("home")
     error = None
     if request.method == "POST":
         user = authenticate(request, username=request.POST.get("username", "").strip(), password=request.POST.get("password", ""))
-        if user and membership_of(user):
+        member = membership_of(user) if user else None
+        if member and member.role == CEO:
             login(request, user)
             return redirect("home")
         error = "Usuário ou senha inválidos."
@@ -178,20 +187,31 @@ def csrf_failure(request, reason=""):
     """Falha de CSRF (normalmente token velho após login em outra aba): resposta amigável, sem executar a ação."""
     if request.path.startswith("/api/"):
         return JsonResponse({"error": "Sua sessão mudou (login em outra aba). Recarregue a página."}, status=403)
+    if request.path == reverse("watch") and not membership_of(request.user):
+        return watch_pairing_page(request, request.POST.get("company", "")[:50],
+                                  "Sua sessão mudou. Tente vincular o relógio novamente.", status=403)
     return login_page(request, "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.", status=403)
 
 
 def demo_accounts():
     if not settings.DEBUG:
         return []
+    members = Membership.objects.filter(role=CEO, user__is_active=True, user__username__in=DEMO_CEO_USERNAMES)
     return [{"username": m.user.username, "name": m.display_name, "role": m.get_role_display(), "tenant": m.tenant.name}
-            for m in sorted(Membership.objects.select_related("user", "tenant"),
-                            key=lambda m: (m.tenant.slug != "tijolao", m.tenant.name, m.role, m.display_name))]
+            for m in sorted(members.select_related("user", "tenant"),
+                            key=lambda m: (m.tenant.slug != "tijolao", m.tenant.name, m.display_name))]
+
+
+def watch_url(company):
+    return f"{reverse('watch')}?{urlencode({'empresa': company})}"
 
 
 @require_POST
 def logout_view(request):
+    member = membership_of(request.user)
     logout(request)
+    if member and member.role == EMPLOYEE:
+        return redirect(watch_url(member.tenant.slug))
     return redirect("login")
 
 
@@ -202,6 +222,7 @@ def home(request):
     return redirect("panel" if m.role == CEO else "watch")
 
 
+@never_cache
 @ensure_csrf_cookie
 def panel(request):
     m = membership_of(request.user)
@@ -209,23 +230,116 @@ def panel(request):
         return redirect("login")
     if m.role != CEO:
         return redirect("watch")
-    return render(request, "panel.html", {"member": m, "live_transcription": bool(settings.GEMINI_API_KEY)})
+    return render(request, "panel.html", {"member": m, "live_transcription": bool(settings.GEMINI_API_KEY),
+                                          "pairing_url": request.build_absolute_uri(watch_url(m.tenant.slug))})
 
 
+@never_cache
 @ensure_csrf_cookie
+@require_http_methods(["GET", "POST"])
 def watch(request):
     """O funcionário só tem o relógio. O CEO abre o mesmo relógio, em modo espelho, para qualquer funcionário."""
     m = membership_of(request.user)
     if not m:
-        return redirect("login")
+        if request.method == "POST":
+            return pair_watch(request)
+        return watch_pairing_page(request, request.GET.get("empresa", "")[:50])
+    if request.method == "POST":
+        return redirect("watch")
     if m.role == EMPLOYEE:
-        return render(request, "watch.html", {"member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY)})
+        return render(request, "watch.html", {"member": m, "mirror": False, "live_transcription": bool(settings.GEMINI_API_KEY),
+                                              "pairing_url": watch_url(m.tenant.slug)})
     employees = employees_of(m.tenant)
     try:
         selected = int(request.GET.get("funcionario") or (employees[0]["id"] if employees else 0))
     except ValueError:
         selected = 0
     return render(request, "watch.html", {"member": m, "mirror": True, "employees": employees, "selected": selected})
+
+
+def watch_pairing_page(request, company, error=None, status=200):
+    return render(request, "watch_pairing.html", {"company": company, "error": error,
+                                                 "suggested_code": enrollment.suggested_watch_code(request)}, status=status)
+
+
+def pair_watch(request):
+    company = request.POST.get("company", "").strip()
+    if enrollment.pairing_attempts_limited(request):
+        return watch_pairing_page(request, company[:50], "Muitas tentativas. Aguarde alguns minutos.", status=429)
+    if not 1 <= len(company) <= 50:
+        return watch_pairing_page(request, company[:50], "Informe o código da empresa exibido no painel do CEO.", status=400)
+    action = request.POST.get("action")
+    try:
+        if action == "suggested":
+            code = request.session.get("watch_suggested_code")
+            if not code:
+                return watch_pairing_page(request, company[:50], "Confira o novo código desta tela e tente novamente.", status=400)
+        elif action == "existing":
+            code = enrollment.normalize_employee_code(request.POST.get("code", ""))
+        else:
+            return watch_pairing_page(request, company[:50], "Escolha como vincular o relógio.", status=400)
+    except ValueError as exc:
+        return watch_pairing_page(request, company[:50], str(exc), status=400)
+
+    member = Membership.objects.filter(tenant__slug=company, role=EMPLOYEE, employee_code=code,
+                                       user__is_active=True).select_related("user").first()
+    if not member:
+        enrollment.record_failed_pairing(request)
+        return watch_pairing_page(request, company[:50], "Código não encontrado para esta empresa. Confira com o CEO.", status=400)
+    request.session.pop("watch_suggested_code", None)
+    login(request, member.user, backend="django.contrib.auth.backends.ModelBackend")
+    return redirect("watch")
+
+
+def registered_employee_data(member):
+    return {"id": member.user_id, "name": member.display_name, "code": member.employee_code}
+
+
+def read_employee_code(data):
+    try:
+        return enrollment.normalize_employee_code(text_field(data, "code", 16))
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@api(roles=[CEO])
+def employees(request):
+    if request.method == "GET":
+        return JsonResponse({"employees": [registered_employee_data(m) for m in employee_members(request.tenant)]})
+    data = body(request)
+    name = text_field(data, "name", 120)
+    code = read_employee_code(data)
+    try:
+        with transaction.atomic():
+            user = get_user_model().objects.create_user(username=f"funcionario_{uuid4().hex}")
+            member = Membership.objects.create(user=user, tenant=request.tenant, role=EMPLOYEE, display_name=name,
+                                               employee_code=code)
+    except IntegrityError as exc:
+        if request.tenant.members.filter(employee_code=code).exists():
+            raise ApiError("Esse código já está cadastrado para outro funcionário desta empresa.", 409) from exc
+        raise
+    return JsonResponse({"employee": registered_employee_data(member)}, status=201)
+
+
+@never_cache
+@require_POST
+@api(roles=[CEO])
+def employee_set_code(request, employee_id):
+    member = employee_members(request.tenant).filter(user_id=employee_id).first()
+    if not member:
+        raise ApiError("Funcionário não encontrado.", 404)
+    code = read_employee_code(body(request))
+    try:
+        updated = Membership.objects.filter(pk=member.pk, tenant=request.tenant, role=EMPLOYEE,
+                                            employee_code__isnull=True).update(employee_code=code)
+    except IntegrityError as exc:
+        raise ApiError("Esse código já está cadastrado para outro funcionário desta empresa.", 409) from exc
+    if not updated:
+        raise ApiError("Este funcionário já possui um código cadastrado.", 409)
+    member.employee_code = code
+    return JsonResponse({"employee": registered_employee_data(member)})
 
 
 # --------------------------------------------------------------------------- API: estado
@@ -241,8 +355,11 @@ def state(request):
     if m.role == EMPLOYEE:
         return JsonResponse({**base, **employee_view(request.tenant, request.user)})
 
-    if request.GET.get("as"):  # Espelho do relógio: somente leitura, só funcionário da mesma empresa.
-        target = Membership.objects.filter(tenant=request.tenant, role=EMPLOYEE, user_id=request.GET["as"]).select_related("user").first()
+    if "as" in request.GET:  # Espelho do relógio: somente leitura, só funcionário da mesma empresa.
+        target_id = request.GET["as"]
+        target = None
+        if target_id.isdecimal() and len(target_id) <= 19:
+            target = employee_members(request.tenant).filter(user_id=target_id).select_related("user").first()
         if not target:
             deny(request, "mirror_not_in_scope", request.GET["as"])
             raise ApiError("Funcionário não encontrado.", 404)

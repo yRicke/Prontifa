@@ -1,0 +1,10 @@
+{
+  "id": "/relogio/",
+  "name": "Prontifa — Relógio",
+  "short_name": "Prontifa Relógio",
+  "start_url": "/relogio/",
+  "display": "standalone",
+  "background_color": "#071820",
+  "theme_color": "#071820",
+  "icons": [{ "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

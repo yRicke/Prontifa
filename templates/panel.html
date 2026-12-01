@@ -13,6 +13,7 @@
     </a>
     <nav aria-label="Seções">
       <button class="active" data-view="missions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l5 5L20 6"/></svg>Tarefas</button>
+      <button data-view="employees"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>Funcionários</button>
       <button data-view="tests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M7 10.5V16c3 2 7 2 10 0v-5.5"/></svg>Treinamentos</button>
       <button data-view="catalog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/></svg>Produtos</button>
       <button data-view="recordings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Gravações</button>
@@ -68,6 +69,30 @@
           <div class="team" id="team"></div>
           <div class="board" id="board"></div>
         </div>
+      </div>
+    </section>
+
+    <section data-section="employees" class="hidden operation-stack">
+      <header class="page-head"><div><h1>Funcionários</h1><p>Cadastre um nome e um código para dar acesso ao relógio da empresa.</p></div></header>
+      <div class="grid-missions">
+        <div class="operation-stack">
+          <form class="card operation-stack" id="employee-form">
+            <h2>Novo funcionário</h2>
+            <div class="field"><label for="employee-name">Nome</label><input class="input" id="employee-name" maxlength="120" required></div>
+            <div class="field">
+              <label for="employee-code">Código</label>
+              <input class="input employee-code" id="employee-code" pattern="[A-Za-z0-9]{6,16}" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="Ex. ABC1234" aria-describedby="employee-code-hint" required>
+              <p class="sub" id="employee-code-hint">Use o código exibido no relógio ou crie um com 6 a 16 letras e números.</p>
+            </div>
+            <button type="submit" class="btn btn-action">Cadastrar funcionário</button>
+          </form>
+          <div class="card operation-stack">
+            <div class="field"><label for="employee-watch-url">Link para vincular o relógio</label><input class="input" id="employee-watch-url" readonly value="{{ pairing_url }}"></div>
+            <p class="sub">Código da empresa <b>{{ member.tenant.slug }}</b></p>
+            <button type="button" class="btn btn-ghost" id="employee-copy-link">Copiar link</button>
+          </div>
+        </div>
+        <div class="card" style="overflow:auto"><table class="data"><thead><tr><th>Funcionário</th><th>Código</th><th>Relógio</th></tr></thead><tbody id="employee-rows"></tbody></table></div>
       </div>
     </section>
 

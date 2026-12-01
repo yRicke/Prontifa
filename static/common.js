@@ -22,7 +22,7 @@ async function api(path, { method = "GET", body } = {}) {
     body: isForm || body === undefined ? body : JSON.stringify(body),
   });
   if (response.status === 401) {
-    window.location.href = "/entrar/";
+    window.location.href = window.PRONTIFA?.pairingUrl || "/entrar/";
     throw new Error("Sessão expirada.");
   }
   const data = await response.json().catch(() => ({}));

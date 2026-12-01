@@ -4,8 +4,8 @@
 
 MVP da Fase 1 com dois perfis:
 
-- **CEO:** usa o **painel** para criar tarefas, enviar treinamentos, lançar produtos, cadastrar PDFs e gerar relatórios. Também ouve as gravações, vê os motivos das recusas e pode **abrir o relógio** de qualquer funcionário na tela.
-- **Funcionário:** só tem o **relógio**, simulado na tela enquanto o hardware não existe. São quatro funções:
+- **CEO:** entra com usuário e senha no **painel** para cadastrar funcionários, criar tarefas, enviar treinamentos, lançar produtos, cadastrar PDFs e gerar relatórios. Também ouve as gravações, vê os motivos das recusas e pode abrir o relógio de um funcionário em modo de consulta.
+- **Funcionário:** vincula o **relógio** com o código cadastrado pelo CEO. São quatro funções:
   1. **Tarefas:** recebe o que o CEO criou e **aceita** ou **recusa**. Para recusar, precisa dizer o motivo. Depois de aceitar, conclui.
   2. **Conversar:** fala ou digita com o agente de IA (produtos, tarefas, testes).
   3. **Teste:** responde ao questionário sobre a função e vê a nota e o gabarito.
@@ -24,16 +24,22 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe manage.py runserver
 ```
 
-Abra http://127.0.0.1:8000/. Com `DJANGO_DEBUG=1`, a tela de login lista as contas de teste para entrar com um clique. Senha das contas fictícias: `prontifa-demo` (variável `PRONTIFA_DEMO_PASSWORD`).
+Abra http://127.0.0.1:8000/. Com `DJANGO_DEBUG=1`, a tela de login lista os CEOs de teste para entrar com um clique. A senha dessas contas é `prontifa-demo` (variável `PRONTIFA_DEMO_PASSWORD`).
 
 | Conta | Perfil | Abre em |
 |---|---|---|
 | `ceo.tijolao` | CEO — Tijolão (Quirinópolis/GO) | `/painel/` |
-| `vendedor.teste`, `bruna.tijolao`, `caio.tijolao` | Funcionário — Tijolão | `/relogio/` |
 | `ceo.goldko`, `ceo.agro`, `ceo.autopecas` | CEO das outras empresas de teste | `/painel/` |
-| `vendedor.goldko`, `vendedor.agro`, `vendedor.autopecas` | Funcionário | `/relogio/` |
 
-Para atualizar o banco existente, execute `python manage.py migrate`. Se a tela de login local estiver sem as contas de demonstração, execute `python manage.py seed_demo`.
+Para atualizar o banco existente, execute `python manage.py migrate`. A atualização desativa as credenciais antigas dos funcionários e preserva seus registros e históricos. Na seção **Funcionários**, use **Salvar código** para habilitar o acesso de um funcionário que já existia. Se a tela de login local estiver sem as contas de CEO, execute `python manage.py seed_demo`.
+
+## Vincular um relógio
+
+1. No painel do CEO, abra **Funcionários** e copie o link da empresa para abrir no relógio. Em um teste local no mesmo computador, abra o link em outro perfil do navegador ou em uma janela privativa.
+2. Na primeira abertura, o relógio exibe um código como `ABC1234`. No painel, cadastre o nome do funcionário e esse código. No relógio, clique em **Vincular este código**.
+3. Se o funcionário já tem um código cadastrado, digite-o e escolha **Usar código existente**. Ao abrir `/relogio/` sem o link da empresa, informe também o identificador exibido no painel, como `tijolao`.
+
+O código é salvo em maiúsculas e identifica um único funcionário dentro da empresa. Guarde-o como credencial de acesso ao relógio.
 
 ## IA e voz ao vivo
 
@@ -45,7 +51,7 @@ Sem a chave, o painel continua aceitando tarefas com rascunho revisável e teste
 
 ## Demonstração
 
-No mesmo navegador só existe uma sessão por endereço. Para ver CEO e funcionário ao mesmo tempo, abra o CEO em `http://localhost:8000` e o funcionário em `http://127.0.0.1:8000`, ou use o celular.
+Cadastre e vincule o funcionário antes de testar tarefas e treinamentos. Use o nome cadastrado nos exemplos abaixo.
 
 1. **CEO:** em *Tarefas*, digite *"Peça ao vendedor de teste para conferir a exposição de argamassa até as 10h"* para revisar um rascunho. Com Gemini configurado, clique no microfone, diga *"Bruna tem que conferir a exposição de argamassa"* e clique novamente para delegar. O envio automático exige que o nome transcrito corresponda a um único funcionário ativo da empresa.
 2. **Funcionário (relógio):** o relógio vibra e mostra "1 tarefa nova". Abra **Tarefas** e escolha **Aceitar** ou **Recusar**. Para recusar, escolha ou fale o motivo.
@@ -60,7 +66,7 @@ No mesmo navegador só existe uma sessão por endereço. Para ver CEO e funcion�
 ## Regras de segurança do MVP
 
 - Empresa e perfil são validados no servidor em **toda** leitura e escrita. Um CEO não vê dados de outra empresa, e um funcionário só vê o que é dele.
-- Só o CEO cria tarefas, testes e produtos. Só o funcionário aceita, recusa, conclui, responde e grava.
+- Só o CEO acessa o painel e cadastra funcionários, tarefas, testes e produtos. Só o funcionário aceita, recusa, conclui, responde e grava no relógio.
 - A recusa exige motivo. Repetir a mesma ação não duplica nada (idempotência), e cada mudança gera evento na trilha.
 - O gabarito do teste nunca vai para o relógio antes da resposta, e cada teste é respondido uma vez.
 - A gravação só acontece por ação explícita. O funcionário revisa antes de enviar ao CEO. Áudios e PDFs ficam em `media/` e têm acesso controlado pela API.
