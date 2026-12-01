@@ -1,8 +1,11 @@
 {% load static %}
 <div class="ted-chat" id="ted-chat"{% if strategic %} data-autostart{% endif %}>
   <p class="ted-profile">Perfil {% if strategic %}estratégico{% else %}operacional{% endif %}</p>
-  <div class="ted-portrait">
-    <img src="{% static 'ted.png' %}" alt="Ted, mascote com capacete e macacão vermelho" width="1254" height="1254">
+  <div class="ted-portrait" role="img" aria-label="Ted, mascote com capacete e macacão vermelho">
+    <span class="ted-light" aria-hidden="true"></span>
+    <img data-pose="idle" src="{% static 'ted.png' %}" alt="" width="1254" height="1254">
+    <img data-pose="listening" src="{% static 'ted-ouvindo.png' %}" alt="" width="1254" height="1254">
+    <img data-pose="speaking" src="{% static 'ted-falando.png' %}" alt="" width="1254" height="1254">
   </div>
   <p class="ted-status" role="status"><span id="ted-status">Microfone em pausa</span></p>
   <button class="w-btn ted-toggle" type="button" id="ted-toggle">

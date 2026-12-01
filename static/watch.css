@@ -88,9 +88,24 @@ textarea.w-input { min-height: 70px; resize: none; line-height: 1.4; }
 .ted-back { display: grid; place-items: center; text-decoration: none; }
 .ted-chat { display: grid; justify-items: center; gap: 8px; text-align: center; }
 .ted-profile { color: #b5c4ca; font-size: 12px; }
-.ted-portrait { display: grid; place-items: center; width: 174px; height: 168px; border-radius: 45%;
-  background: radial-gradient(ellipse at center, #183e43, transparent 72%); }
-.ted-portrait img { width: 168px; height: 168px; object-fit: contain; }
+.ted-portrait { position: relative; isolation: isolate; display: grid; place-items: center; width: 174px; height: 168px; }
+.ted-light { position: absolute; z-index: -1; inset: -5% -12%; pointer-events: none; opacity: .38;
+  background: radial-gradient(ellipse at center, #42dfba, #1c7871 38%, transparent 73%); }
+.ted-portrait img { display: none; width: 168px; height: 168px; object-fit: contain; }
+.ted-chat:not([data-state="listening"], [data-state="speaking"]) img[data-pose="idle"],
+.ted-chat[data-state="listening"] img[data-pose="listening"],
+.ted-chat[data-state="speaking"] img[data-pose="speaking"] { display: block; }
+.ted-chat[data-state="listening"] .ted-light { opacity: .96; }
+.ted-chat[data-state="speaking"] .ted-light { opacity: .72; }
+@media (prefers-reduced-motion: no-preference) {
+  .ted-chat[data-state="speaking"] .ted-light {
+    animation: ted-speaking-pulse .65s ease-in-out infinite;
+  }
+}
+@keyframes ted-speaking-pulse {
+  0%, 100% { transform: scale(1.16); opacity: 1; }
+  45%, 80% { transform: none; opacity: .72; }
+}
 .ted-status { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 21px;
   color: #d7e3e6; font-size: 13px; font-weight: 600; }
 .ted-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #69808a; flex: none; }

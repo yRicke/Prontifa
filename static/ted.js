@@ -10,6 +10,7 @@ const tedChat = (() => {
   const toggle = $("#ted-toggle");
   const task = $("#ted-task");
   const feedback = $("#ted-feedback");
+  const light = $(".ted-light", chat);
   let opened = false;
   let recognition = null;
   let turnRequest = null;
@@ -99,6 +100,11 @@ const tedChat = (() => {
       if (utterance !== speech) return;
       clearTimeout(speechStartTimer);
       render("speaking", "Ted está falando", "Interromper");
+    };
+    speech.onboundary = () => {
+      if (utterance !== speech) return;
+      const pulse = light.getAnimations?.()[0];
+      if (pulse) pulse.currentTime = 0;
     };
     speech.onend = () => {
       if (utterance !== speech) return;

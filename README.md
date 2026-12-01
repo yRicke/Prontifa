@@ -53,7 +53,7 @@ Sem a chave, o painel continua aceitando tarefas com rascunho revisável e teste
 
 ## Ted no relógio
 
-Ao abrir **Conversar**, Ted exibe o mascote e ativa o microfone assim que o navegador permite. Ted responde em voz em português e volta a ouvir ao terminar. O microfone pausa ao sair ou ocultar a aba, e também pode ser pausado pelo botão da conversa.
+Ao abrir **Conversar**, Ted ativa o microfone assim que o navegador permite. Enquanto ouve, ele aparece com a mão junto ao ouvido e a luz fica mais intensa e fixa. Ao responder em português, ele aparece com o megafone e a luz pulsa no ritmo indicado pela voz do navegador. Ted volta a ouvir ao terminar. O microfone pausa ao sair ou ocultar a aba, e também pode ser pausado pelo botão da conversa.
 
 - **Perfil operacional:** o funcionário conversa pelo relógio. Ted usa as tarefas e testes atribuídos a esse funcionário e o catálogo autorizado da empresa.
 - **Perfil estratégico:** o CEO abre **Conversar com Ted** no painel. Ted resume indicadores da própria empresa, como equipe ativa, andamento das tarefas e treinamentos.
