@@ -92,7 +92,8 @@ textarea.w-input { min-height: 70px; resize: none; line-height: 1.4; }
 .ted-light { position: absolute; z-index: -1; inset: -5% -12%; pointer-events: none; opacity: .38;
   background: radial-gradient(ellipse at center, #42dfba, #1c7871 38%, transparent 73%); }
 .ted-portrait img { display: none; width: 168px; height: 168px; object-fit: contain; }
-.ted-chat:not([data-state="listening"], [data-state="speaking"]) img[data-pose="muted"],
+.ted-chat:not([data-state="listening"], [data-state="speaking"], [data-state="no-speech"]) img[data-pose="muted"],
+.ted-chat[data-state="no-speech"] img[data-pose="no-speech"],
 .ted-chat[data-state="listening"] img[data-pose="listening"],
 .ted-chat[data-state="speaking"] img[data-pose="speaking"] { display: block; }
 .ted-chat[data-state="listening"] .ted-light { opacity: .96; }

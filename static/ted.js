@@ -40,6 +40,10 @@ const tedChat = (() => {
     render("paused", message, "Ativar microfone");
   }
 
+  function showNoSpeech() {
+    render("no-speech", "Ted não ouviu nenhuma fala.", "Ativar microfone");
+  }
+
   function listen() {
     if (!opened || document.hidden) return;
     if (!supported) {
@@ -61,11 +65,11 @@ const tedChat = (() => {
     listener.onerror = ({ error }) => {
       if (recognition !== listener) return;
       recognition = null;
+      if (error === "no-speech") return showNoSpeech();
       const messages = {
         "not-allowed": "Permita o microfone no navegador para conversar.",
         "service-not-allowed": "O navegador bloqueou o reconhecimento de voz.",
         "audio-capture": "Confira se o microfone está conectado.",
-        "no-speech": "Ted não ouviu nenhuma fala.",
         network: "O reconhecimento de voz está sem conexão.",
       };
       render("paused", messages[error] || "Ted não conseguiu ouvir.", "Ativar microfone");
@@ -73,7 +77,7 @@ const tedChat = (() => {
     listener.onend = () => {
       if (recognition !== listener) return;
       recognition = null;
-      if (!transcript) return pause("Ted não ouviu nenhuma fala.");
+      if (!transcript) return showNoSpeech();
       if (transcript.length > 1000) return pause("Tente uma pergunta mais curta.");
       send(transcript);
     };
