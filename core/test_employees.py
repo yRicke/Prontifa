@@ -56,13 +56,18 @@ class EmployeePairingTests(Base):
     def test_first_watch_shows_code_and_links_after_ceo_registers_it(self):
         watch = Client(enforce_csrf_checks=True)
         first = watch.get("/relogio/?empresa=tijolao")
-        self.assertContains(first, "Usar código existente")
+        self.assertContains(first, 'class="watch-case pairing-case"')
+        self.assertContains(first, "Código existente")
+        self.assertNotContains(first, 'id="pairing-company"')
+        self.assertNotContains(first, 'id="pairing-code"')
+        self.assertNotContains(first, "Vincular este código")
         suggested = first.context["suggested_code"]
         self.assertRegex(suggested, r"^[A-Z]{3}[0-9]{4}$")
         self.assertContains(watch.get("/relogio/?empresa=tijolao"), suggested)
-        params = {"company": "tijolao", "action": "suggested", "csrfmiddlewaretoken": watch.cookies["csrftoken"].value}
-        self.assertContains(watch.post("/relogio/", params), "Código não encontrado", status_code=400)
+        self.assertFalse(watch.get(first.context["check_url"]).json()["ready"])
         self.assertEqual(self.register(self.ceo, code=suggested).status_code, 201)
+        self.assertTrue(watch.get(first.context["check_url"]).json()["ready"])
+        params = {"attempt": first.context["attempt"], "action": "suggested", "csrfmiddlewaretoken": watch.cookies["csrftoken"].value}
         response = watch.post("/relogio/", params)
         self.assertRedirects(response, "/relogio/")
         self.assertContains(watch.get("/relogio/"), "Ana")
@@ -76,10 +81,50 @@ class EmployeePairingTests(Base):
         self.register(self.other_ceo, "Rita")
         Tenant.objects.filter(slug="goldko").update(slug="GoldKo")
         watch = Client()
-        self.assertContains(watch.post("/relogio/", {"company": "agro", "action": "existing", "code": "abc1234"}),
+        agro = watch.get("/relogio/?empresa=agro").context["attempt"]
+        self.assertContains(watch.post("/relogio/", {"company": "GoldKo", "action": "existing", "code": "abc1234", "attempt": agro}),
                             "Código não encontrado", status_code=400)
-        self.assertRedirects(watch.post("/relogio/", {"company": "GoldKo", "action": "existing", "code": "abc1234"}), "/relogio/")
+        goldko = watch.get("/relogio/?empresa=GoldKo").context["attempt"]
+        self.assertRedirects(watch.post("/relogio/", {"action": "existing", "code": "abc1234", "attempt": goldko}), "/relogio/")
         self.assertEqual(watch.get("/api/state/").json()["me"]["name"], "Rita")
+
+    def test_only_existing_mode_shows_code_field_and_new_code_replaces_suggestion(self):
+        watch = Client()
+        first = watch.get("/relogio/?empresa=tijolao")
+        code = first.context["suggested_code"]
+        form = watch.get("/relogio/?modo=existente")
+        self.assertContains(form, 'id="pairing-code"')
+        self.assertContains(form, "Salvar")
+        self.assertContains(form, "Gerar novo código")
+        self.assertNotContains(form, 'id="watch-suggested-code"')
+        self.register(self.ceo, code=code)
+        response = watch.post("/relogio/", {"action": "regenerate", "attempt": first.context["attempt"]}, follow=True)
+        self.assertNotEqual(response.context["suggested_code"], code)
+        self.assertNotContains(response, 'id="pairing-code"')
+        self.assertFalse(watch.get(response.context["check_url"]).json()["ready"])
+        self.assertTrue(watch.get(first.context["check_url"]).json()["expired"])
+        self.assertEqual(watch.post("/relogio/", {"action": "suggested", "attempt": first.context["attempt"]}).status_code, 409)
+        self.assertEqual(watch.get("/api/state/").status_code, 401)
+
+    def test_loading_another_company_link_rotates_the_pairing_attempt(self):
+        watch = Client()
+        first = watch.get("/relogio/?empresa=tijolao").context
+        second = watch.get("/relogio/?empresa=goldko").context
+        self.assertNotEqual(first["suggested_code"], second["suggested_code"])
+        self.assertTrue(watch.get(first["check_url"]).json()["expired"])
+        self.assertEqual(watch.post("/relogio/", {"action": "existing", "code": "GLD1001", "attempt": first["attempt"]}).status_code, 409)
+
+    def test_without_company_link_only_an_unambiguous_existing_code_can_pair(self):
+        self.register(self.ceo, "Ana")
+        self.register(self.other_ceo, "Rita")
+        self.register(self.ceo, "Carla", "CAR8197")
+        watch = Client()
+        form = watch.get("/relogio/?modo=existente")
+        data = {"action": "existing", "code": "ABC1234", "attempt": form.context["attempt"]}
+        self.assertContains(watch.post("/relogio/", data), "link enviado pelo CEO", status_code=400)
+        data["code"] = "CAR8197"
+        self.assertRedirects(watch.post("/relogio/", data), "/relogio/")
+        self.assertEqual(watch.get("/api/state/").json()["me"]["name"], "Carla")
 
     def test_ceo_can_add_code_to_legacy_employee_once(self):
         employee = Membership.objects.get(user__username="bruna.tijolao")
@@ -113,14 +158,14 @@ class EmployeePairingTests(Base):
         self.assertContains(panel, "/relogio/simulador/?novo=1&amp;empresa=tijolao")
         entry = "/relogio/simulador/?novo=1&empresa=tijolao"
         initial = browser.get(entry, follow=True)
-        self.assertContains(initial, "Usar código existente")
-        self.assertContains(initial, 'id="pairing-code"')
+        self.assertContains(initial, "Código existente")
+        self.assertNotContains(initial, 'id="pairing-code"')
         self.assertEqual(browser.get("/relogio/simulador/api/state/").status_code, 401)
         suggested = initial.context["suggested_code"]
         self.assertEqual(browser.cookies["csrftoken"].value, ceo_token)
         employee = self.register(self.ceo, "Ana").json()["employee"]
         sim_token = browser.cookies["watch_csrftoken"].value
-        response = browser.post("/relogio/simulador/", {"company": "tijolao", "action": "existing", "code": "ABC1234",
+        response = browser.post("/relogio/simulador/", {"action": "existing", "code": "ABC1234", "attempt": initial.context["attempt"],
                                                         "csrfmiddlewaretoken": sim_token})
         self.assertRedirects(response, "/relogio/simulador/")
         self.assertEqual(browser.get("/relogio/simulador/api/state/").json()["me"]["name"], "Ana")

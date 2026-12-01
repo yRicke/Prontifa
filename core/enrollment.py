@@ -14,16 +14,28 @@ def normalize_employee_code(value):
     return value.upper()
 
 
-def suggested_watch_code(request):
-    code = request.session.get("watch_suggested_code")
-    if code:
-        return code
+def watch_attempt(request, company=None, renew=False):
+    previous = request.session.get("watch_attempt", {})
+    if company is None:
+        company = previous.get("company", "")
+    if previous.get("code") and company == previous.get("company") and not renew:
+        return previous
     while True:
         code = "".join(secrets.choice(ascii_uppercase) for _ in range(3))
         code += "".join(secrets.choice(digits) for _ in range(4))
-        if not Membership.objects.filter(employee_code=code).exists():
-            request.session["watch_suggested_code"] = code
-            return code
+        if code != previous.get("code") and not Membership.objects.filter(employee_code=code).exists():
+            attempt = {"id": secrets.token_urlsafe(16), "company": company, "code": code}
+            request.session["watch_attempt"] = attempt
+            return attempt
+
+
+def pairing_member(company, code):
+    candidates = Membership.objects.filter(role=Membership.SELLER, employee_code=code).select_related("user")
+    if company:
+        candidates = candidates.filter(tenant__slug=company)
+    matches = list(candidates[:2])
+    if len(matches) == 1 and matches[0].user.is_active:
+        return matches[0]
 
 
 def pairing_attempts_limited(request):

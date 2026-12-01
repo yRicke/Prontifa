@@ -8,13 +8,6 @@
 .w-link { color: var(--action); font-weight: 600; text-decoration: none; padding: 0; }
 .w-select { min-height: 38px; border-radius: 999px; border: 1px solid #24414c; background: var(--surface); color: var(--white); padding: 0 14px; }
 .w-stage { display: grid; justify-items: center; padding: 8px 12px 32px; }
-.watch-pairing { width: min(100% - 24px, 420px); margin-top: 24px; padding: 24px; border: 1px solid #24414c; border-radius: 24px; background: #0d2029; }
-.watch-pairing h1 { margin-bottom: 16px; font-size: 24px; }
-.watch-pairing form, .pairing-suggestion { display: grid; gap: 12px; }
-.watch-pairing .field label { color: var(--white); }
-.pairing-suggestion { text-align: center; padding: 16px; border-radius: 12px; background: #071820; }
-.pairing-suggestion output { color: var(--action); font: 700 clamp(25px, 8vw, 36px) var(--font-title); letter-spacing: .08em; }
-.pairing-error { color: #ffb4a9; font-size: 13px; }
 .strap { width: 210px; height: 70px; background: repeating-linear-gradient(180deg, #14262d 0 9px, #0f1f26 9px 18px); }
 .strap.top { border-radius: 30px 30px 6px 6px; margin-bottom: -8px; }
 .strap.bottom { border-radius: 6px 6px 30px 30px; margin-top: -8px; }
@@ -128,10 +121,23 @@ textarea.w-input { min-height: 70px; resize: none; line-height: 1.4; }
 .fine { font-size: 11.5px; color: #8fa3ab; text-align: center; }
 .mirror .face::after { content: "ESPELHO"; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-size: 9px; letter-spacing: .2em; color: var(--warn); font-weight: 800; }
 
+.pairing-face { display: grid; place-items: center; width: min(330px, calc(100vw - 58px)); height: auto; min-height: 400px; padding: 28px 24px; }
+.pairing-flow { display: grid; gap: 13px; width: 100%; max-width: 250px; text-align: center; }
+.pairing-flow h1 { font-size: 21px; }
+.pairing-suggestion { display: grid; gap: 7px; padding: 18px 8px; border: 1px solid #23404a; border-radius: 20px; background: #0d2029; }
+.pairing-suggestion output { color: var(--action); font: 700 clamp(23px, 8vw, 36px) var(--font-title); letter-spacing: .07em; }
+.pairing-flow .w-btn { width: 100%; min-height: 44px; font-size: 14px; }
+.pairing-flow .pairing-selected { border-color: #2c665e; color: var(--action); }
+.pairing-input { text-align: center; text-transform: uppercase; }
+.pairing-status { margin-bottom: 3px; }
+.pairing-error { color: #ffb4a9; font-size: 13px; }
+
 /* Em telas pequenas (celular de teste) o relógio ocupa a tela inteira, sem moldura. */
 @media (max-width: 420px) {
-  .strap, .crown, .w-caption { display: none; }
-  .w-stage { padding: 0; }
-  .watch-case { padding: 0; border-radius: 0; background: none; box-shadow: none; width: 100%; }
-  .face { width: 100%; height: calc(100vh - 100px); border-radius: 0; }
+  .w-stage:not(.pairing-stage) :is(.strap, .crown, .w-caption) { display: none; }
+  .w-stage:not(.pairing-stage) { padding: 0; }
+  .watch-case:not(.pairing-case) { padding: 0; border-radius: 0; background: none; box-shadow: none; width: 100%; }
+  .face:not(.pairing-face) { width: 100%; height: calc(100vh - 100px); border-radius: 0; }
+  .pairing-stage .strap { height: 50px; width: min(210px, 56vw); }
+  .pairing-face { min-height: 360px; }
 }

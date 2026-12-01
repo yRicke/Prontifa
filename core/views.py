@@ -15,7 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import ai, enrollment, operations
 from .models import (CatalogItem, KnowledgeDocument, Membership, Mission, MissionEvent, Recording, Report,
@@ -188,8 +188,7 @@ def csrf_failure(request, reason=""):
     if request.path_info.startswith("/api/") or request.path.startswith(reverse("watch_simulator") + "api/"):
         return JsonResponse({"error": "Sua sessão mudou (login em outra aba). Recarregue a página."}, status=403)
     if request.path in (reverse("watch"), reverse("watch_simulator")):
-        return watch_pairing_page(request, request.POST.get("company", "")[:50],
-                                  "Sua sessão mudou. Tente vincular o relógio novamente.", status=403)
+        return watch_pairing_stale(request, status=403)
     return login_page(request, "Sua sessão mudou, provavelmente por um login em outra aba. Entre novamente.", status=403)
 
 
@@ -254,11 +253,19 @@ def watch(request):
         request.session.flush()
         return redirect(watch_url(request.GET.get("empresa", "")[:50], route))
 
+    current = request.session.get("watch_attempt", {})
+    if request.method == "POST" and current.get("id") != request.POST.get("attempt", ""):
+        return watch_pairing_stale(request)
+    if request.method == "GET" and "attempt" in request.GET and current.get("id") != request.GET["attempt"]:
+        return watch_pairing_stale(request)
+
     m = membership_of(request.user)
     if not m or (request.is_watch_simulator and m.role != EMPLOYEE):
         if request.method == "POST":
-            return pair_watch(request)
-        return watch_pairing_page(request, request.GET.get("empresa", "")[:50])
+            return pair_watch(request, current)
+        company = request.GET["empresa"].strip()[:50] if "empresa" in request.GET else None
+        attempt = enrollment.watch_attempt(request, company=company)
+        return watch_pairing_page(request, attempt, existing=request.GET.get("modo") == "existente")
     if request.method == "POST":
         return redirect(route)
     if m.role == EMPLOYEE:
@@ -276,36 +283,62 @@ def watch(request):
     return render(request, "watch.html", {"member": m, "mirror": True, "employees": employees, "selected": selected})
 
 
-def watch_pairing_page(request, company, error=None, status=200):
-    return render(request, "watch_pairing.html", {"company": company, "error": error, "watch_action": reverse(watch_route(request)),
-                                                 "suggested_code": enrollment.suggested_watch_code(request)}, status=status)
+@never_cache
+def watch_pairing_page(request, attempt, error=None, *, existing=False, status=200):
+    status_route = "watch_simulator_pairing_status" if request.is_watch_simulator else "watch_pairing_status"
+    check_url = f"{reverse(status_route)}?{urlencode({'attempt': attempt['id']})}"
+    return render(request, "watch_pairing.html", {
+        "error": error, "existing": existing, "watch_action": reverse(watch_route(request)),
+        "check_url": check_url, "attempt": attempt["id"],
+        "suggested_code": None if existing else attempt["code"],
+    }, status=status)
 
 
-def pair_watch(request):
-    company = request.POST.get("company", "").strip()
-    if enrollment.pairing_attempts_limited(request):
-        return watch_pairing_page(request, company[:50], "Muitas tentativas. Aguarde alguns minutos.", status=429)
-    if not 1 <= len(company) <= 50:
-        return watch_pairing_page(request, company[:50], "Informe o código da empresa exibido no painel do CEO.", status=400)
+@never_cache
+def watch_pairing_stale(request, status=409):
+    return render(request, "watch_pairing.html", {"stale": True}, status=status)
+
+
+@never_cache
+@require_GET
+def watch_pairing_status(request):
+    attempt = request.session.get("watch_attempt", {})
+    if attempt.get("id") != request.GET.get("attempt", ""):
+        return JsonResponse({"expired": True, "ready": False})
+    member = membership_of(request.user)
+    if member and member.role == EMPLOYEE:
+        return JsonResponse({"paired": True, "ready": False})
+    if not attempt.get("code"):
+        return JsonResponse({"expired": True, "ready": False})
+    return JsonResponse({"ready": bool(enrollment.pairing_member(attempt["company"], attempt["code"]))})
+
+
+def pair_watch(request, attempt):
     action = request.POST.get("action")
-    try:
-        if action == "suggested":
-            code = request.session.get("watch_suggested_code")
-            if not code:
-                return watch_pairing_page(request, company[:50], "Confira o novo código desta tela e tente novamente.", status=400)
-        elif action == "existing":
-            code = enrollment.normalize_employee_code(request.POST.get("code", ""))
-        else:
-            return watch_pairing_page(request, company[:50], "Escolha como vincular o relógio.", status=400)
-    except ValueError as exc:
-        return watch_pairing_page(request, company[:50], str(exc), status=400)
+    if action == "regenerate":
+        enrollment.watch_attempt(request, renew=True)
+        return redirect(watch_route(request))
 
-    member = Membership.objects.filter(tenant__slug=company, role=EMPLOYEE, employee_code=code,
-                                       user__is_active=True).select_related("user").first()
+    if action == "suggested":
+        code = attempt["code"]
+    elif action == "existing":
+        if enrollment.pairing_attempts_limited(request):
+            return watch_pairing_page(request, attempt, "Muitas tentativas. Aguarde alguns minutos.", existing=True, status=429)
+        try:
+            code = enrollment.normalize_employee_code(request.POST.get("code", ""))
+        except ValueError as exc:
+            return watch_pairing_page(request, attempt, str(exc), existing=True, status=400)
+    else:
+        return watch_pairing_page(request, attempt, "Escolha como vincular o relógio.", status=400)
+
+    member = enrollment.pairing_member(attempt["company"], code)
     if not member:
-        enrollment.record_failed_pairing(request)
-        return watch_pairing_page(request, company[:50], "Código não encontrado para esta empresa. Confira com o CEO.", status=400)
-    request.session.pop("watch_suggested_code", None)
+        if action == "existing":
+            enrollment.record_failed_pairing(request)
+            return watch_pairing_page(request, attempt, "Código não encontrado. Confira o código ou abra o link enviado pelo CEO.",
+                                      existing=True, status=400)
+        return watch_pairing_page(request, attempt, "Aguardando o cadastro do código no painel.", status=400)
+    request.session["watch_attempt"] = {"id": attempt["id"], "company": attempt["company"]}
     login(request, member.user, backend="django.contrib.auth.backends.ModelBackend")
     return redirect(watch_route(request))
 

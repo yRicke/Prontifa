@@ -24,7 +24,9 @@ urlpatterns = [
     path("painel/", views.panel, name="panel"),
     # Funcionário: só o relógio. CEO: o mesmo relógio em modo espelho (?funcionario=<id>).
     path("relogio/", views.watch, name="watch"),
+    path("relogio/vinculacao/", views.watch_pairing_status, name="watch_pairing_status"),
     path(simulator, views.watch, name="watch_simulator"),
+    path(simulator + "vinculacao/", views.watch_pairing_status, name="watch_simulator_pairing_status"),
     path(simulator + "sair/", views.logout_view, name="watch_simulator_logout"),
     path(simulator + "api/", include(watch_api)),
     path("app/", RedirectView.as_view(url="/relogio/")),

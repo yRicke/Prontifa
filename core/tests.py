@@ -48,7 +48,8 @@ class Base(TestCase):
         if member.role == Membership.MANAGER:
             self.assertTrue(c.login(username=username, password=DEMO_PASSWORD))
         else:
-            response = c.post("/relogio/", {"company": member.tenant.slug, "action": "existing", "code": member.employee_code})
+            form = c.get("/relogio/", {"empresa": member.tenant.slug, "modo": "existente"})
+            response = c.post("/relogio/", {"action": "existing", "code": member.employee_code, "attempt": form.context["attempt"]})
             self.assertRedirects(response, "/relogio/", fetch_redirect_response=False)
         return c
 
